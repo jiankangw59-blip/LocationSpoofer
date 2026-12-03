@@ -1,9 +1,10 @@
 package com.vincenthzr.locationspoofer.utils
 
-import android.util.AtomicFile
 import com.vincenthzr.locationspoofer.data.model.RemoteWifiMetadata
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Locale
 import kotlin.math.floor
 
@@ -12,13 +13,12 @@ import kotlin.math.floor
  * preventing redundant area queries when the user clicks nearby map points.
  */
 class WigleMetadataCache(
-    cacheFile: File,
+    private val cacheFile: File,
     private val bssidTtlMs: Long = 7L * 86_400_000L,
     private val areaTtlMs: Long = 24L * 3_600_000L,
     private val maxBssids: Int = 4_000,
     private val maxAreas: Int = 200
 ) {
-    private val storage = AtomicFile(cacheFile)
     private val lock = Any()
     private var loaded = false
     private val bssids = linkedMapOf<String, RemoteWifiMetadata>()
@@ -62,12 +62,10 @@ class WigleMetadataCache(
     private fun ensureLoaded(nowMillis: Long) {
         if (loaded) return
         loaded = true
-        if (!storage.baseFile.exists() && !File(storage.baseFile.path + ".bak").exists()) return
+        if (!cacheFile.exists()) return
         runCatching {
-            val raw = storage.openRead().use { input ->
-                require(input.channel.size() <= 2 * 1024 * 1024)
-                input.readBytes().toString(Charsets.UTF_8)
-            }
+            require(cacheFile.length() <= 2 * 1024 * 1024)
+            val raw = cacheFile.readText(Charsets.UTF_8)
             val root = JSONObject(raw)
             if (root.optInt("version", 0) != 1) return@runCatching
             root.optJSONObject("areas")?.let { obj ->
@@ -126,13 +124,13 @@ class WigleMetadataCache(
                 })
             }
             val payload = JSONObject().put("version", 1).put("areas", areasJson).put("bssids", bssidsJson)
-            val stream = storage.startWrite()
+            cacheFile.parentFile?.mkdirs()
+            val temp = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
+            temp.writeBytes(payload.toString().toByteArray(Charsets.UTF_8))
             try {
-                stream.write(payload.toString().toByteArray(Charsets.UTF_8))
-                storage.finishWrite(stream)
-            } catch (error: Exception) {
-                storage.failWrite(stream)
-                throw error
+                Files.move(temp.toPath(), cacheFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: Exception) {
+                Files.move(temp.toPath(), cacheFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
         }
     }

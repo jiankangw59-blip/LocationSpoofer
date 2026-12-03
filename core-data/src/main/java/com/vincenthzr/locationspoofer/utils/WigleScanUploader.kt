@@ -1,6 +1,5 @@
 package com.vincenthzr.locationspoofer.utils
 
-import android.util.AtomicFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -11,6 +10,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -36,7 +37,7 @@ sealed interface WigleUploadResult {
  * deduplicated batches to WiGLE (/api/v2/file/upload) in official CSV v1.6 format.
  */
 class WigleScanUploader(
-    queueFile: File,
+    private val queueFile: File,
     private val transport: WigleTransport,
     private val tokenProvider: () -> String,
     private val autoUploadEnabled: () -> Boolean,
@@ -51,7 +52,6 @@ class WigleScanUploader(
     private val minUploadIntervalMs: Long = DEFAULT_MIN_UPLOAD_INTERVAL_MS,
     private val maxQueueSize: Int = DEFAULT_MAX_QUEUE_SIZE
 ) {
-    private val queueStorage = AtomicFile(queueFile)
     private val queueLock = Any()
     private val uploadMutex = Mutex()
     private var loaded = false
@@ -234,12 +234,10 @@ class WigleScanUploader(
     private fun ensureLoaded() {
         if (loaded) return
         loaded = true
-        if (!queueStorage.baseFile.exists() && !File(queueStorage.baseFile.path + ".bak").exists()) return
+        if (!queueFile.exists()) return
         runCatching {
-            val raw = queueStorage.openRead().use { input ->
-                require(input.channel.size() <= 4 * 1024 * 1024)
-                input.readBytes().toString(Charsets.UTF_8)
-            }
+            require(queueFile.length() <= 4 * 1024 * 1024)
+            val raw = queueFile.readText(Charsets.UTF_8)
             val array = JSONArray(raw)
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
@@ -282,13 +280,13 @@ class WigleScanUploader(
                     put("acc", obs.accuracyMeters)
                 })
             }
-            val stream = queueStorage.startWrite()
+            queueFile.parentFile?.mkdirs()
+            val temp = File(queueFile.parentFile, "${queueFile.name}.tmp")
+            temp.writeBytes(array.toString().toByteArray(Charsets.UTF_8))
             try {
-                stream.write(array.toString().toByteArray(Charsets.UTF_8))
-                queueStorage.finishWrite(stream)
-            } catch (error: Exception) {
-                queueStorage.failWrite(stream)
-                throw error
+                Files.move(temp.toPath(), queueFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: Exception) {
+                Files.move(temp.toPath(), queueFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
         }
     }
