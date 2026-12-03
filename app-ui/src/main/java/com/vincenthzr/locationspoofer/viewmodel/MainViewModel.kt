@@ -22,6 +22,7 @@ import com.vincenthzr.locationspoofer.utils.EnvironmentScanner
 import com.vincenthzr.locationspoofer.utils.LSPosedManager
 import com.vincenthzr.locationspoofer.utils.OpenCellIdClient
 import com.vincenthzr.locationspoofer.utils.SelectedPoiAddress
+import com.vincenthzr.locationspoofer.utils.WigleAccountHealthChecker
 import com.vincenthzr.locationspoofer.utils.WigleRequestGuard
 import com.vincenthzr.locationspoofer.utils.WigleScanUploader
 import kotlinx.coroutines.Job
@@ -51,6 +52,7 @@ class MainViewModel(
     internal val motionController: MotionController,
     internal val wigleRequestGuard: WigleRequestGuard,
     internal val wigleScanUploader: WigleScanUploader,
+    internal val wigleHealthChecker: WigleAccountHealthChecker,
     internal val context: Context
 ) : ViewModel() {
     internal var lastMapMoveTime = 0L

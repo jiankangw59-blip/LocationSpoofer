@@ -669,4 +669,11 @@ Error details: %s</string>
     <string name="wigle_upload_success_toast">Uploaded %1$d local Wi-Fi observations to WiGLE</string>
     <string name="wigle_upload_skipped_toast">Upload skipped: %1$s</string>
     <string name="wigle_upload_failed_toast">WiGLE upload failed: %1$s</string>
+    <string name="wigle_health_check_btn">Check WiGLE silent downgrade</string>
+    <string name="wigle_health_checking">Checking WiGLE account health…</string>
+    <string name="wigle_health_healthy">WiGLE healthy: account %1$s honors search filters, no silent downgrade (%2$s)</string>
+    <string name="wigle_health_downgraded">WiGLE silent downgrade detected (decoy mode): ignored future-date filter and returned %1$d synthetic rows (total=%2$d, samples: %3$s)</string>
+    <string name="wigle_health_auth_rejected">WiGLE auth rejected (HTTP %1$d): token invalid or account locked</string>
+    <string name="wigle_health_rate_limited">WiGLE daily quota reached (HTTP 429); retry after 00:05 US/Pacific</string>
+    <string name="wigle_health_error">WiGLE health check failed: %1$s</string>
 </resources>

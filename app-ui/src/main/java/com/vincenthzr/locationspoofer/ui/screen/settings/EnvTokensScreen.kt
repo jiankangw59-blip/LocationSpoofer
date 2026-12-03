@@ -38,7 +38,9 @@ import com.vincenthzr.locationspoofer.ui.components.ModernSettingsInput
 import com.vincenthzr.locationspoofer.ui.theme.AccentBlue
 import com.vincenthzr.locationspoofer.ui.theme.AppColors
 import com.vincenthzr.locationspoofer.ui.theme.noRippleClickable
+import com.vincenthzr.locationspoofer.utils.WigleHealthVerdict
 import com.vincenthzr.locationspoofer.viewmodel.MainViewModel
+import com.vincenthzr.locationspoofer.viewmodel.checkWigleAccountHealth
 import com.vincenthzr.locationspoofer.viewmodel.refreshWigleStatus
 import com.vincenthzr.locationspoofer.viewmodel.setOpencellidApiToken
 import com.vincenthzr.locationspoofer.viewmodel.setWigleApiToken
@@ -334,6 +336,68 @@ fun EnvTokensScreen(
                                         stringResource(R.string.wigle_uploading)
                                     } else {
                                         stringResource(R.string.wigle_upload_now)
+                                    },
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                            val health = uiState.wigleHealthReport
+                            if (health.verdict != WigleHealthVerdict.NONE) {
+                                val checkedTime = if (health.checkedAtMillis > 0L) {
+                                    SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(health.checkedAtMillis))
+                                } else "-"
+                                val healthText = when (health.verdict) {
+                                    WigleHealthVerdict.HEALTHY -> stringResource(
+                                        R.string.wigle_health_healthy,
+                                        health.userid.ifBlank { "-" },
+                                        checkedTime
+                                    )
+                                    WigleHealthVerdict.SILENT_DOWNGRADE -> stringResource(
+                                        R.string.wigle_health_downgraded,
+                                        health.probeReturnedRows,
+                                        health.probeTotalResults,
+                                        health.sampleSsids.joinToString(", ").ifBlank { "-" }
+                                    )
+                                    WigleHealthVerdict.AUTH_REJECTED -> stringResource(
+                                        R.string.wigle_health_auth_rejected,
+                                        health.httpStatus ?: 401
+                                    )
+                                    WigleHealthVerdict.RATE_LIMITED -> stringResource(R.string.wigle_health_rate_limited)
+                                    WigleHealthVerdict.ERROR -> stringResource(
+                                        R.string.wigle_health_error,
+                                        health.detail.ifBlank { "unknown" }
+                                    )
+                                    WigleHealthVerdict.NONE -> ""
+                                }
+                                val healthColor = when (health.verdict) {
+                                    WigleHealthVerdict.HEALTHY -> Color(0xFF2E7D32)
+                                    WigleHealthVerdict.SILENT_DOWNGRADE,
+                                    WigleHealthVerdict.AUTH_REJECTED,
+                                    WigleHealthVerdict.RATE_LIMITED,
+                                    WigleHealthVerdict.ERROR -> MaterialTheme.colorScheme.error
+                                    WigleHealthVerdict.NONE -> MaterialTheme.colorScheme.onSurface
+                                }
+                                Text(
+                                    text = healthText,
+                                    fontSize = 12.sp,
+                                    color = healthColor
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { viewModel.checkWigleAccountHealth() },
+                                enabled = !uiState.wigleIsCheckingHealth && uiState.wigleToken.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = if (uiState.wigleIsCheckingHealth) {
+                                        stringResource(R.string.wigle_health_checking)
+                                    } else {
+                                        stringResource(R.string.wigle_health_check_btn)
                                     },
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.SemiBold

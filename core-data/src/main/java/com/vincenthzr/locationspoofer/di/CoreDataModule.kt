@@ -32,6 +32,7 @@ import com.vincenthzr.locationspoofer.utils.AppleWifiSearchPolicy
 import com.vincenthzr.locationspoofer.utils.FeedMeProxyLeaseProvider
 import com.vincenthzr.locationspoofer.utils.SharedPrefsWigleGuardStore
 import com.vincenthzr.locationspoofer.utils.WifiMetadataEnricher
+import com.vincenthzr.locationspoofer.utils.WigleAccountHealthChecker
 import com.vincenthzr.locationspoofer.utils.WigleCsvDeviceInfo
 import com.vincenthzr.locationspoofer.utils.WigleMetadataCache
 import com.vincenthzr.locationspoofer.utils.WigleRequestGuard
@@ -79,13 +80,15 @@ val coreDataModule = module {
         )
     }
     single { FeedMeProxyLeaseProvider(androidContext(), get()) }
+    single { WigleAccountHealthChecker(transport = get(), guard = get(), store = get<SharedPrefsWigleGuardStore>()) }
     single {
         WifiMetadataEnricher(
             tokenProvider = get<SettingsRepository>()::getWigleApiToken,
             transport = get(),
             autoEnrichEnabled = { get<SettingsRepository>().wigleAutoEnrich },
             metadataCache = get(),
-            guard = get()
+            guard = get(),
+            healthChecker = get()
         )
     }
     single {

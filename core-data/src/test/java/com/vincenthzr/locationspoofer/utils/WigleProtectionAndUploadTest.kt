@@ -266,4 +266,53 @@ class WigleProtectionAndUploadTest {
             http.connectionPool.evictAll()
         }
     }
+
+    @Test
+    fun healthCheckerDistinguishesHealthyAccountFromSilentDowngradeDecoy() {
+        val now = 1_796_286_000_000L
+        var decoyMode = false
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val url = chain.request().url
+            val body = when {
+                url.encodedPath.endsWith("/profile/user") ->
+                    """{"userid":"demo","emailVerified":true,"joindate":"2026-12-03T06:41:09.000Z","success":"true"}"""
+                url.encodedPath.endsWith("/network/search") && !decoyMode ->
+                    """{"success":true,"totalResults":0,"resultCount":0,"results":[]}"""
+                else ->
+                    """{"success":true,"totalResults":44870,"resultCount":6,"results":[
+                        {"netid":"9a:9d:5d:19:e9:71","ssid":"Silverado","lastupdt":"2026-01-07T14:00:00.000Z"},
+                        {"netid":"00:3a:98:e9:3c:fe","ssid":"SpectrumSetup-D3","lastupdt":"2022-05-03T22:00:00.000Z"},
+                        {"netid":"cc:2d:21:0c:d3:92","ssid":"MarriottBonvoy","lastupdt":"2025-11-18T03:00:00.000Z"}
+                    ]}"""
+            }
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(body.toResponseBody())
+                .build()
+        }.build()
+        try {
+            val guard = WigleRequestGuard(InMemoryWigleGuardStore(), clock = { now }, minRequestIntervalMs = 0L)
+            val transport = WigleTransport(client = http, clock = { now }, guard = guard)
+            val checker = WigleAccountHealthChecker(transport, guard, InMemoryWigleGuardStore(), clock = { now })
+
+            val healthy = runBlocking { checker.check("dGVzdDp0b2tlbg==") }
+            assertEquals(WigleHealthVerdict.HEALTHY, healthy.verdict)
+            assertEquals("demo", healthy.userid)
+            assertEquals(0, healthy.probeReturnedRows)
+
+            decoyMode = true
+            val downgraded = runBlocking { checker.check("dGVzdDp0b2tlbg==") }
+            assertEquals(WigleHealthVerdict.SILENT_DOWNGRADE, downgraded.verdict)
+            assertEquals(3, downgraded.probeViolations)
+            assertEquals(44870L, downgraded.probeTotalResults)
+            assertEquals(listOf("Silverado", "SpectrumSetup-D3", "MarriottBonvoy"), downgraded.sampleSsids)
+            assertEquals(WigleHealthVerdict.SILENT_DOWNGRADE, checker.lastReport().verdict)
+        } finally {
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
 }

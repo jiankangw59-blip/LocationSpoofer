@@ -521,6 +521,7 @@ internal fun MainViewModel.setWigleApiToken(token: String) {
     val trimmed = token.trim()
     settingsRepository.setWigleApiToken(trimmed)
     wigleRequestGuard.onTokenUpdated(trimmed)
+    wigleHealthChecker.clearSavedReport()
     _uiState.update { it.copy(wigleToken = trimmed) }
     refreshWigleStatus()
 }
@@ -545,6 +546,7 @@ internal fun MainViewModel.refreshWigleStatus() {
         val token = settingsRepository.getWigleApiToken()
         val guardStatus = wigleRequestGuard.status(token)
         val uploadStatus = wigleScanUploader.status()
+        val healthReport = wigleHealthChecker.lastReport()
         _uiState.update {
             it.copy(
                 wiglePendingUploadCount = uploadStatus.pendingCount,
@@ -553,8 +555,25 @@ internal fun MainViewModel.refreshWigleStatus() {
                 wigleLastUploadTransId = uploadStatus.lastTransId,
                 wigleLastUploadError = uploadStatus.lastError,
                 wigleGuardAuthBlockedStatus = guardStatus.authBlockedStatus,
-                wigleGuardRateLimitedUntilMillis = guardStatus.rateLimitedUntilMillis
+                wigleGuardRateLimitedUntilMillis = guardStatus.rateLimitedUntilMillis,
+                wigleHealthReport = healthReport
             )
+        }
+    }
+}
+
+internal fun MainViewModel.checkWigleAccountHealth() {
+    if (_uiState.value.wigleIsCheckingHealth) return
+    val token = settingsRepository.getWigleApiToken().trim()
+    if (token.isEmpty()) return
+    _uiState.update { it.copy(wigleIsCheckingHealth = true) }
+    viewModelScope.launch(Dispatchers.IO) {
+        try {
+            val report = wigleHealthChecker.check(token)
+            _uiState.update { it.copy(wigleHealthReport = report) }
+        } finally {
+            _uiState.update { it.copy(wigleIsCheckingHealth = false) }
+            refreshWigleStatus()
         }
     }
 }

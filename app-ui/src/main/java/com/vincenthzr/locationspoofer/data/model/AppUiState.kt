@@ -140,6 +140,8 @@ data class AppState(
     val wigleIsUploading: Boolean = false,
     val wigleGuardAuthBlockedStatus: Int? = null,
     val wigleGuardRateLimitedUntilMillis: Long? = null,
+    val wigleIsCheckingHealth: Boolean = false,
+    val wigleHealthReport: com.vincenthzr.locationspoofer.utils.WigleAccountHealthReport = com.vincenthzr.locationspoofer.utils.WigleAccountHealthReport(),
     val opencellidToken: String = "",
     val appSha1: String = "",
     val appCoordinateSystems: Map<String, String> = emptyMap(),

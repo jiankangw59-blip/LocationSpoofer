@@ -669,4 +669,11 @@
     <string name="wigle_upload_success_toast">已成功上传 %1$d 条本地 Wi-Fi 扫描记录至 WiGLE</string>
     <string name="wigle_upload_skipped_toast">当前跳过上传：%1$s</string>
     <string name="wigle_upload_failed_toast">WiGLE 上传失败：%1$s</string>
+    <string name="wigle_health_check_btn">检测 WiGLE 是否静默降级</string>
+    <string name="wigle_health_checking">正在检测 WiGLE 账号状态…</string>
+    <string name="wigle_health_healthy">WiGLE 状态正常：账号 %1$s 筛选器生效，未触发静默降级（检测于 %2$s）</string>
+    <string name="wigle_health_downgraded">已触发 WiGLE 静默降级（假数据/蜜罐模式）：无视未来日期筛选仍返回 %1$d 条异常数据（total=%2$d，样例：%3$s）</string>
+    <string name="wigle_health_auth_rejected">WiGLE 鉴权被拒（HTTP %1$d）：当前 Token 已失效或账号被锁</string>
+    <string name="wigle_health_rate_limited">WiGLE 今日额度已满（HTTP 429），请等美西次日 00:05 后再检测</string>
+    <string name="wigle_health_error">WiGLE 状态检测失败：%1$s</string>
 </resources>

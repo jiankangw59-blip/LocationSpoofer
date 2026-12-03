@@ -19,7 +19,8 @@ class WifiMetadataEnricher(
     private val transport: WigleTransport = WigleTransport(client, proxyProvider, clock),
     private val autoEnrichEnabled: () -> Boolean = { true },
     private val metadataCache: WigleMetadataCache? = null,
-    private val guard: WigleRequestGuard? = null
+    private val guard: WigleRequestGuard? = null,
+    private val healthChecker: WigleAccountHealthChecker? = null
 ) {
     private var rejectedFingerprint: String? = null
     private var retryAfter = 0L
@@ -82,7 +83,15 @@ class WifiMetadataEnricher(
                 .addQueryParameter("resultsPerPage", "50").build()
             val request = Request.Builder().url(url).header("Authorization", "Basic $token")
                 .header("Accept", "application/json").build()
-            val metadata = WifiMetadataCodec.decode(JSONObject(transport.fetch(request).toString(Charsets.UTF_8)), snapshot, now)
+            val responseJson = JSONObject(transport.fetch(request).toString(Charsets.UTF_8))
+            val metadata = WifiMetadataCodec.decode(responseJson, snapshot, now)
+            if (WigleAccountHealthChecker.looksLikePassiveDecoy(responseJson, metadata.size)) {
+                healthChecker?.recordPassiveSuspicion(
+                    returnedRows = responseJson.optJSONArray("results")?.length() ?: 0,
+                    totalResults = responseJson.optLong("totalResults", 0L),
+                    sampleSsids = WigleAccountHealthChecker.extractSampleSsids(responseJson)
+                )
+            }
             metadataCache?.recordLookup(snapshot.latitude, snapshot.longitude, metadata, now)
             rejectedFingerprint = null; rejectedStatus = null; retryAfter = 0L
             val merged = points.map { point -> point.copy(metadata = metadata[point.bssid] ?: point.metadata) }
