@@ -18,7 +18,8 @@ class WigleTransport(
     private val clock: () -> Long = System::currentTimeMillis,
     private val guard: WigleRequestGuard? = null,
     private val userAgent: String = DEFAULT_USER_AGENT,
-    private val proxyPreferenceDurationMs: Long = DEFAULT_PROXY_PREFERENCE_MS
+    private val proxyPreferenceDurationMs: Long = DEFAULT_PROXY_PREFERENCE_MS,
+    private val requireProxyLease: Boolean = false
 ) {
     @Volatile private var preferProxyUntil = 0L
 
@@ -38,7 +39,7 @@ class WigleTransport(
                 } }
             }
         }
-        val scoped = WigleTransport(client, scopedProvider, clock, guard, userAgent, proxyPreferenceDurationMs)
+        val scoped = WigleTransport(client, scopedProvider, clock, guard, userAgent, proxyPreferenceDurationMs, requireProxyLease)
             .also { it.preferProxyUntil = preferProxyUntil }
         try { return block(scoped) }
         finally {
@@ -73,6 +74,10 @@ class WigleTransport(
     }
 
     private suspend fun executeWithRouting(request: Request): ByteArray {
+        if (requireProxyLease) {
+            return fetchUsingLease(request)
+                ?: throw IOException("WiGLE requires an active proxy lease; direct local network fallback is disabled")
+        }
         if (clock() < preferProxyUntil) fetchUsingLease(request)?.let { return it }
         try { return fetchDirect(request, client) }
         catch (error: IOException) {

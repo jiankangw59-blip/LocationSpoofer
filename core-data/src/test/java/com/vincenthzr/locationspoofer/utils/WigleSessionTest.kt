@@ -82,4 +82,44 @@ class WigleSessionTest {
         assertEquals(2, fixture.acquisitions.get()); assertEquals(2, fixture.releases.get())
         assertEquals(3, fixture.requests.get()); assertFalse(fixture.held.get())
     }
+
+    @Test fun leaseOnlyModeAlwaysUsesLeaseEvenWhenDirectWouldWork() = Fixture(needsProxy = false).use { fixture ->
+        val leaseOnly = WigleTransport(
+            client = fixture.client,
+            proxyProvider = RequestProxyLeaseProvider {
+                fixture.acquisitions.incrementAndGet(); fixture.held.set(true)
+                object : RequestProxyLease {
+                    override val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 18765))
+                    override suspend fun release() { fixture.releases.incrementAndGet(); fixture.held.set(false) }
+                }
+            },
+            clock = { 1000L },
+            requireProxyLease = true
+        )
+        runBlocking {
+            leaseOnly.withSession { scoped ->
+                repeat(3) {
+                    scoped.fetch(fixture.request)
+                    assertTrue(fixture.held.get())
+                }
+            }
+        }
+        assertEquals(1, fixture.acquisitions.get())
+        assertEquals(1, fixture.releases.get())
+        assertEquals(3, fixture.requests.get())
+        assertFalse(fixture.held.get())
+    }
+
+    @Test fun leaseOnlyModeFailsClosedWithoutDirectFallbackWhenLeaseUnavailable() = Fixture(needsProxy = false).use { fixture ->
+        val leaseOnly = WigleTransport(
+            client = fixture.client,
+            proxyProvider = RequestProxyLeaseProvider { null },
+            clock = { 1000L },
+            requireProxyLease = true
+        )
+        assertThrows(IOException::class.java) {
+            runBlocking { leaseOnly.fetch(fixture.request) }
+        }
+        assertEquals(0, fixture.requests.get())
+    }
 }

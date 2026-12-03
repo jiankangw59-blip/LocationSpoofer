@@ -53,7 +53,7 @@ val coreDataModule = module {
     single { SharedPrefsWigleGuardStore(androidContext()) }
     single { WigleRequestGuard(store = get<SharedPrefsWigleGuardStore>()) }
     single { WigleMetadataCache(File(androidContext().filesDir, "wigle_metadata_cache.json")) }
-    single { WigleTransport(proxyProvider = get<FeedMeProxyLeaseProvider>(), guard = get()) }
+    single { WigleTransport(proxyProvider = get<FeedMeProxyLeaseProvider>(), guard = get(), requireProxyLease = true) }
     single { WigleClient(get()) }
     single { OpenCellSearchClient() }
     single { OpenCellIdClient(get()) }
