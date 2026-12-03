@@ -40,8 +40,6 @@ import com.vincenthzr.locationspoofer.viewmodel.UpdateViewModel
 import com.vincenthzr.locationspoofer.viewmodel.setCheckBetaUpdates
 import com.vincenthzr.locationspoofer.viewmodel.setIgnoredVersion
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 
 @Composable
 fun UpdateScreen(
@@ -55,7 +53,6 @@ fun UpdateScreen(
     val appState by viewModel.uiState.collectAsState()
     val currentVersion = BuildConfig.VERSION_NAME
     val listState = rememberLazyListState()
-    val backdrop = rememberLayerBackdrop()
 
     BackHandler(onBack = onBack)
 
@@ -106,7 +103,6 @@ fun UpdateScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
                 .padding(horizontal = 16.dp),
             contentPadding = PaddingValues(top = 112.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)

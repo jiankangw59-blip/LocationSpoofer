@@ -49,8 +49,6 @@ import com.vincenthzr.locationspoofer.viewmodel.setLocationLookupVisible
 import com.vincenthzr.locationspoofer.viewmodel.isDomesticEnvironment
 import com.vincenthzr.locationspoofer.viewmodel.setIgnoredVersion
 import org.koin.androidx.compose.koinViewModel
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 
 enum class BottomTab(val icon: ImageVector) {
     Location(Icons.Rounded.MyLocation),
@@ -116,8 +114,6 @@ fun MainScaffoldScreen(
     }
     val isDark = isSystemInDarkTheme()
     val updateViewModel: UpdateViewModel = koinViewModel()
-
-    val backdrop = rememberLayerBackdrop()
 
     val updateUiState by updateViewModel.uiState.collectAsState()
     var hasAutoCheckedUpdates by remember { mutableStateOf(false) }
@@ -203,7 +199,6 @@ fun MainScaffoldScreen(
                         AndroidFloatingBottomBar(
                             selectedIndex = { selectedTab },
                             onSelected = selectPage,
-                            backdrop = backdrop,
                             tabsCount = pageCount
                         ) {
                             BottomTab.values().forEachIndexed { index, tab ->
@@ -238,9 +233,7 @@ fun MainScaffoldScreen(
             }
         ) { paddingValues ->
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(backdrop)
+                modifier = Modifier.fillMaxSize()
             ) {
                 // 底层地图层（定位与路线 Tab 共享）
                 Box(modifier = Modifier.fillMaxSize()) {
