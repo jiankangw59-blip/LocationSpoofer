@@ -10,12 +10,15 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** Shared request-scoped networking for WiGLE profile, Wi-Fi and Bluetooth APIs. */
+/** Shared request-scoped networking for WiGLE profile, Wi-Fi, Bluetooth, and CSV upload APIs. */
 class WigleTransport(
     private val client: OkHttpClient = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build(),
+        .readTimeout(15, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build(),
     private val proxyProvider: RequestProxyLeaseProvider? = null,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val guard: WigleRequestGuard? = null,
+    private val userAgent: String = DEFAULT_USER_AGENT,
+    private val proxyPreferenceDurationMs: Long = DEFAULT_PROXY_PREFERENCE_MS
 ) {
     @Volatile private var preferProxyUntil = 0L
 
@@ -35,7 +38,8 @@ class WigleTransport(
                 } }
             }
         }
-        val scoped = WigleTransport(client, scopedProvider, clock).also { it.preferProxyUntil = preferProxyUntil }
+        val scoped = WigleTransport(client, scopedProvider, clock, guard, userAgent, proxyPreferenceDurationMs)
+            .also { it.preferProxyUntil = preferProxyUntil }
         try { return block(scoped) }
         finally {
             preferProxyUntil = maxOf(preferProxyUntil, scoped.preferProxyUntil)
@@ -52,6 +56,23 @@ class WigleTransport(
 
     suspend fun fetch(request: Request): ByteArray {
         require(request.url.scheme == "https" && request.url.host == "api.wigle.net" && request.url.port == 443) { "WiGLE origin required" }
+        val basicToken = extractBasicToken(request)
+        if (basicToken != null) guard?.checkAllowed(basicToken)
+        guard?.paceIfNeeded()
+        val prepared = if (request.header("User-Agent") == null) {
+            request.newBuilder().header("User-Agent", userAgent).build()
+        } else request
+        try {
+            val bytes = executeWithRouting(prepared)
+            if (basicToken != null) guard?.recordSuccess(basicToken)
+            return bytes
+        } catch (error: RemoteWifiQueryException) {
+            if (basicToken != null) guard?.recordHttpFailure(basicToken, error.httpStatus)
+            throw error
+        }
+    }
+
+    private suspend fun executeWithRouting(request: Request): ByteArray {
         if (clock() < preferProxyUntil) fetchUsingLease(request)?.let { return it }
         try { return fetchDirect(request, client) }
         catch (error: IOException) {
@@ -59,7 +80,7 @@ class WigleTransport(
                 error !is java.net.SocketException && error !is javax.net.ssl.SSLException &&
                 error !is java.io.InterruptedIOException) throw error
             val bytes = fetchUsingLease(request) ?: throw error
-            preferProxyUntil = clock() + 15 * 60_000L
+            preferProxyUntil = clock() + proxyPreferenceDurationMs
             return bytes
         }
     }
@@ -106,5 +127,16 @@ class WigleTransport(
                 } catch (error: Exception) { if (continuation.isActive) continuation.resumeWithException(error) }
             }
         })
+    }
+
+    companion object {
+        const val DEFAULT_USER_AGENT = "LocationSpoofer-Android/3.0"
+        const val DEFAULT_PROXY_PREFERENCE_MS = 6L * 60 * 60_000L
+
+        private fun extractBasicToken(request: Request): String? {
+            val header = request.header("Authorization")?.trim() ?: return null
+            if (!header.startsWith("Basic ", ignoreCase = true)) return null
+            return header.substring(6).trim().takeIf { it.isNotEmpty() }
+        }
     }
 }

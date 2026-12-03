@@ -12,9 +12,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,8 +39,16 @@ import com.vincenthzr.locationspoofer.ui.theme.AccentBlue
 import com.vincenthzr.locationspoofer.ui.theme.AppColors
 import com.vincenthzr.locationspoofer.ui.theme.noRippleClickable
 import com.vincenthzr.locationspoofer.viewmodel.MainViewModel
+import com.vincenthzr.locationspoofer.viewmodel.refreshWigleStatus
 import com.vincenthzr.locationspoofer.viewmodel.setOpencellidApiToken
 import com.vincenthzr.locationspoofer.viewmodel.setWigleApiToken
+import com.vincenthzr.locationspoofer.viewmodel.setWigleAutoEnrich
+import com.vincenthzr.locationspoofer.viewmodel.setWigleAutoUpload
+import com.vincenthzr.locationspoofer.viewmodel.setWigleDonateCommercial
+import com.vincenthzr.locationspoofer.viewmodel.uploadPendingWigleScansNow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 
 @Composable
@@ -51,6 +61,10 @@ fun EnvTokensScreen(
     val context = LocalContext.current
     var localWigleToken by remember(uiState.wigleToken) { mutableStateOf(uiState.wigleToken) }
     var localOpencellidToken by remember(uiState.opencellidToken) { mutableStateOf(uiState.opencellidToken) }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshWigleStatus()
+    }
 
     BackHandler(onBack = onClose)
 
@@ -201,6 +215,133 @@ fun EnvTokensScreen(
                         )
                     }
 
+                    MiuixCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 18.dp,
+                        insideMargin = PaddingValues(16.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(AccentBlue.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CloudUpload,
+                                        null,
+                                        tint = AccentBlue,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.wigle_policy_card_title),
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.wigle_policy_card_desc),
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                    )
+                                }
+                            }
+
+                            uiState.wigleGuardAuthBlockedStatus?.let { code ->
+                                Text(
+                                    text = stringResource(R.string.wigle_guard_auth_blocked, code),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            uiState.wigleGuardRateLimitedUntilMillis?.let { resetAt ->
+                                val resetText = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(resetAt))
+                                Text(
+                                    text = stringResource(R.string.wigle_guard_rate_limited, resetText),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+
+                            WigleToggleRow(
+                                title = stringResource(R.string.wigle_auto_enrich_title),
+                                description = stringResource(R.string.wigle_auto_enrich_desc),
+                                checked = uiState.wigleAutoEnrich,
+                                onCheckedChange = { viewModel.setWigleAutoEnrich(it) }
+                            )
+
+                            WigleToggleRow(
+                                title = stringResource(R.string.wigle_auto_upload_title),
+                                description = stringResource(R.string.wigle_auto_upload_desc),
+                                checked = uiState.wigleAutoUpload,
+                                onCheckedChange = { viewModel.setWigleAutoUpload(it) }
+                            )
+
+                            WigleToggleRow(
+                                title = stringResource(R.string.wigle_donate_title),
+                                description = stringResource(R.string.wigle_donate_desc),
+                                checked = uiState.wigleDonateCommercial,
+                                onCheckedChange = { viewModel.setWigleDonateCommercial(it) }
+                            )
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                            Text(
+                                text = stringResource(
+                                    R.string.wigle_upload_queue_summary,
+                                    uiState.wiglePendingUploadCount,
+                                    uiState.wigleTotalUploadedCount
+                                ),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+
+                            if (uiState.wigleLastUploadAtMillis > 0L) {
+                                val lastText = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                                    .format(Date(uiState.wigleLastUploadAtMillis))
+                                val transId = uiState.wigleLastUploadTransId.ifBlank { "-" }
+                                Text(
+                                    text = stringResource(R.string.wigle_upload_last_info, lastText, transId),
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                )
+                            }
+
+                            if (uiState.wigleLastUploadError.isNotBlank()) {
+                                Text(
+                                    text = stringResource(R.string.wigle_upload_last_error, uiState.wigleLastUploadError),
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { viewModel.uploadPendingWigleScansNow() },
+                                enabled = !uiState.wigleIsUploading &&
+                                    uiState.wiglePendingUploadCount > 0 &&
+                                    uiState.wigleToken.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = if (uiState.wigleIsUploading) {
+                                        stringResource(R.string.wigle_uploading)
+                                    } else {
+                                        stringResource(R.string.wigle_upload_now)
+                                    },
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(16.dp))
                 }
 
@@ -222,5 +363,37 @@ fun EnvTokensScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun WigleToggleRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = description,
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
     }
 }

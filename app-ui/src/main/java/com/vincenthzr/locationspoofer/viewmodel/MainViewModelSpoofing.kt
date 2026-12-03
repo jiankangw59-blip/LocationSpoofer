@@ -309,6 +309,24 @@ internal fun MainViewModel.toggleContinuousScanning() {
                             ObservationKind.CELL to savedCellSamples.times, ObservationKind.BLE to bleSamples), pointStamp,
                             cellOperators = savedCellSamples.operators)
                         savedIds += id
+                        // 仅在非模拟状态下将真实本地扫描入队，达到阈值且超过冷却期时自动批量上传至 WiGLE
+                        if (!settingsRepository.isSpoofingActive && !_uiState.value.isSpoofingActive) {
+                            val queued = wigleScanUploader.recordLocalWifiScanGcj02(
+                                gcjLat = lat,
+                                gcjLng = lng,
+                                wifiJson = wifi.recordsJson,
+                                observedAtMillis = pointStamp
+                            )
+                            if (queued > 0) {
+                                refreshWigleStatus()
+                                if (settingsRepository.wigleAutoUpload) {
+                                    viewModelScope.launch(Dispatchers.IO) {
+                                        wigleScanUploader.uploadIfReady(force = false, onScanFinished = false)
+                                        refreshWigleStatus()
+                                    }
+                                }
+                            }
+                        }
                         val wCount = parseWifiCount(wifi.recordsJson)
                         val cCount = org.json.JSONArray(cell.recordsJson).length()
                         _uiState.update {
@@ -359,6 +377,12 @@ internal fun MainViewModel.toggleContinuousScanning() {
                     }
                     if (requestedStop && savedIds.isEmpty()) {
                         android.widget.Toast.makeText(context, R.string.collection_no_saved_points, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    if (savedIds.isNotEmpty() && settingsRepository.wigleAutoUpload && !settingsRepository.isSpoofingActive) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            wigleScanUploader.uploadIfReady(force = false, onScanFinished = true)
+                            refreshWigleStatus()
+                        }
                     }
                 }
             }

@@ -446,7 +446,7 @@ internal suspend fun MainViewModel.fetchRemoteWifiSync(lat: Double, lng: Double,
         return
     }
     val settingsToken = settingsRepository.getWigleApiToken()
-    if (settingsToken.isBlank()) {
+    if (settingsToken.isBlank() || !settingsRepository.wigleAutoEnrich || wigleRequestGuard.status(settingsToken).isBlocked) {
         withContext(Dispatchers.Main) {
             _uiState.update {
                 it.copy(

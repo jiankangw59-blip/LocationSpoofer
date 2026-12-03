@@ -56,6 +56,18 @@ class SettingsRepository(private val settingsManager: SettingsManager) {
         settingsManager.wigleApiToken = value
     }
 
+    var wigleAutoEnrich: Boolean
+        get() = settingsManager.wigleAutoEnrich
+        set(value) { settingsManager.wigleAutoEnrich = value }
+
+    var wigleAutoUpload: Boolean
+        get() = settingsManager.wigleAutoUpload
+        set(value) { settingsManager.wigleAutoUpload = value }
+
+    var wigleDonateCommercial: Boolean
+        get() = settingsManager.wigleDonateCommercial
+        set(value) { settingsManager.wigleDonateCommercial = value }
+
     fun getOpencellidApiToken(): String = settingsManager.opencellidApiToken
 
     fun setOpencellidApiToken(value: String) {

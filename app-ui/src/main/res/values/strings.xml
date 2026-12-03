@@ -651,4 +651,22 @@ Error details: %s</string>
     <string name="local_collection_records_count">%1$d points · %2$d routes</string>
     <string name="record_time_unknown">Record time unknown</string>
     <string name="altitude_stationary_range_desc">The range above uses the current stationary profile and WGS84 ellipsoid height, not map elevation. The slider sets a limit; readings need not reach either boundary.</string>
+    <string name="wigle_policy_card_title">WiGLE Protection &amp; Local Scan Upload</string>
+    <string name="wigle_policy_card_desc">Prevent high-frequency query lockouts and upload genuine local scans to WiGLE</string>
+    <string name="wigle_auto_enrich_title">Auto-enrich Wi-Fi metadata via WiGLE</string>
+    <string name="wigle_auto_enrich_desc">Off by default to avoid 429/account lockouts; uses persistent local cache first when enabled</string>
+    <string name="wigle_auto_upload_title">Auto-upload local scans to WiGLE</string>
+    <string name="wigle_auto_upload_desc">Only uploads genuine non-spoofed local Wi-Fi scans in batched CSV 1.6 format</string>
+    <string name="wigle_donate_title">Allow WiGLE commercial donation (donate)</string>
+    <string name="wigle_donate_desc">Optional: include donate=on when uploading to support WiGLE</string>
+    <string name="wigle_guard_auth_blocked">WiGLE rejected this token (HTTP %1$d). Requests are paused until you save a new token</string>
+    <string name="wigle_guard_rate_limited">WiGLE daily quota reached (HTTP 429). Requests are paused until %1$s (00:05 US/Pacific)</string>
+    <string name="wigle_upload_queue_summary">Pending: %1$d · Uploaded total: %2$d</string>
+    <string name="wigle_upload_last_info">Last upload: %1$s (%2$s)</string>
+    <string name="wigle_upload_last_error">Last error: %1$s</string>
+    <string name="wigle_upload_now">Upload pending scans now</string>
+    <string name="wigle_uploading">Uploading to WiGLE…</string>
+    <string name="wigle_upload_success_toast">Uploaded %1$d local Wi-Fi observations to WiGLE</string>
+    <string name="wigle_upload_skipped_toast">Upload skipped: %1$s</string>
+    <string name="wigle_upload_failed_toast">WiGLE upload failed: %1$s</string>
 </resources>

@@ -16,12 +16,15 @@ data class AppleWifiSearchPolicy(
     val maxTileRequests: Int = 13,
     val maxWlocRequests: Int = 10,
     val maxHops: Int = 5,
-    val timeBudgetMillis: Long = 55_000
+    val timeBudgetMillis: Long = 55_000,
+    val wigleRadiiMeters: List<Double> = listOf(1_000.0, 3_000.0, 8_000.0),
+    val maxWiglePagesPerRadius: Int = 2
 ) {
     init {
         require(finalRadiusMeters in 1.0..500.0 && seedRadiusMeters in 8_000.0..12_000.0)
         require(maxTileRequests in 1..13 && maxWlocRequests in 1..10 && maxHops in 1..5)
         require(timeBudgetMillis in 1..55_000)
+        require(wigleRadiiMeters.all { it in 100.0..8_000.0 } && maxWiglePagesPerRadius in 1..2)
     }
 }
 
@@ -184,11 +187,11 @@ class AppleWifiDiscovery(
                     tileDnsFailure?.let { throw it }
                 }
                 val token = tokenProvider().trim()
-                if (token.isNotEmpty()) {
+                if (token.isNotEmpty() && policy.wigleRadiiMeters.isNotEmpty()) {
                     val found = wigle.withSession { scoped ->
-                        for (radius in listOf(1_000.0, 3_000.0, 8_000.0)) {
-                            val discovered = wigleLookup?.invoke(latitude, longitude, radius, token, 2)
-                                ?: scoped.query(latitude, longitude, radius, token, 2) { interrupted ->
+                        for (radius in policy.wigleRadiiMeters) {
+                            val discovered = wigleLookup?.invoke(latitude, longitude, radius, token, policy.maxWiglePagesPerRadius)
+                                ?: scoped.query(latitude, longitude, radius, token, policy.maxWiglePagesPerRadius) { interrupted ->
                                     recordWigleResult(radius, interrupted)
                                 }
                             recordWigleResult(radius, discovered)

@@ -651,4 +651,22 @@
     <string name="local_collection_records_count">%1$d 个点位 · %2$d 条路线</string>
     <string name="record_time_unknown">记录时间未知</string>
     <string name="altitude_stationary_range_desc">顶部显示当前档位的定点高度范围，采用 WGS84 椭球高，不是地图上的海拔。滑块设置浮动上限；实际读数不一定到达边界。</string>
+    <string name="wigle_policy_card_title">WiGLE 防封与本地扫描上传</string>
+    <string name="wigle_policy_card_desc">避免高频自动查询触发风控，并将真实本地扫描自动贡献至 WiGLE</string>
+    <string name="wigle_auto_enrich_title">自动向 WiGLE 补全 Wi-Fi 元数据</string>
+    <string name="wigle_auto_enrich_desc">默认关闭以防选点高频触发 429/封号；开启后也会优先命中本地缓存</string>
+    <string name="wigle_auto_upload_title">本地扫描自动上传至 WiGLE</string>
+    <string name="wigle_auto_upload_desc">仅在关闭模拟、真实采集本地 Wi-Fi 时按 CSV 1.6 批量去重上传</string>
+    <string name="wigle_donate_title">允许 WiGLE 商业用途捐赠 (donate)</string>
+    <string name="wigle_donate_desc">可选：上传时附带 donate=on 参数以支持社区项目</string>
+    <string name="wigle_guard_auth_blocked">当前 Token 已被 WiGLE 拒绝 (HTTP %1$d)，已自动熔断停止请求，请更换有效 Token 后保存</string>
+    <string name="wigle_guard_rate_limited">WiGLE 今日额度已满 (HTTP 429)，已自动熔断至 %1$s（美西次日 00:05）后恢复</string>
+    <string name="wigle_upload_queue_summary">待上传 %1$d 条 · 累计已上传 %2$d 条</string>
+    <string name="wigle_upload_last_info">上次上传：%1$s（%2$s）</string>
+    <string name="wigle_upload_last_error">上次失败：%1$s</string>
+    <string name="wigle_upload_now">立即上传待传扫描记录</string>
+    <string name="wigle_uploading">正在上传至 WiGLE…</string>
+    <string name="wigle_upload_success_toast">已成功上传 %1$d 条本地 Wi-Fi 扫描记录至 WiGLE</string>
+    <string name="wigle_upload_skipped_toast">当前跳过上传：%1$s</string>
+    <string name="wigle_upload_failed_toast">WiGLE 上传失败：%1$s</string>
 </resources>

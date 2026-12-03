@@ -34,7 +34,7 @@ class WigleClient(private val transport: WigleTransport = WigleTransport()) {
         require(lat.isFinite() && lng.isFinite() && lat in -90.0..90.0 && lng in -180.0..180.0)
         val url = "https://api.wigle.net/api/v2/network/search?latrange1=${(lat - 0.002).coerceAtLeast(-90.0)}" +
             "&latrange2=${(lat + 0.002).coerceAtMost(90.0)}&longrange1=${(lng - 0.002).coerceAtLeast(-180.0)}" +
-            "&longrange2=${(lng + 0.002).coerceAtMost(180.0)}&resultsPerPage=100"
+            "&longrange2=${(lng + 0.002).coerceAtMost(180.0)}&resultsPerPage=50"
         val request = Request.Builder().url(url).header("Authorization", "Basic ${token.trim()}")
             .header("Accept", "application/json").build()
         val body = try {

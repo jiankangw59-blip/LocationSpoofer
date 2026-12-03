@@ -518,8 +518,69 @@ internal fun MainViewModel.setGoogleApiKey(key: String) {
 }
 
 internal fun MainViewModel.setWigleApiToken(token: String) {
-    settingsRepository.setWigleApiToken(token)
-    _uiState.update { it.copy(wigleToken = token) }
+    val trimmed = token.trim()
+    settingsRepository.setWigleApiToken(trimmed)
+    wigleRequestGuard.onTokenUpdated(trimmed)
+    _uiState.update { it.copy(wigleToken = trimmed) }
+    refreshWigleStatus()
+}
+
+internal fun MainViewModel.setWigleAutoEnrich(enabled: Boolean) {
+    settingsRepository.wigleAutoEnrich = enabled
+    _uiState.update { it.copy(wigleAutoEnrich = enabled) }
+}
+
+internal fun MainViewModel.setWigleAutoUpload(enabled: Boolean) {
+    settingsRepository.wigleAutoUpload = enabled
+    _uiState.update { it.copy(wigleAutoUpload = enabled) }
+}
+
+internal fun MainViewModel.setWigleDonateCommercial(enabled: Boolean) {
+    settingsRepository.wigleDonateCommercial = enabled
+    _uiState.update { it.copy(wigleDonateCommercial = enabled) }
+}
+
+internal fun MainViewModel.refreshWigleStatus() {
+    viewModelScope.launch(Dispatchers.IO) {
+        val token = settingsRepository.getWigleApiToken()
+        val guardStatus = wigleRequestGuard.status(token)
+        val uploadStatus = wigleScanUploader.status()
+        _uiState.update {
+            it.copy(
+                wiglePendingUploadCount = uploadStatus.pendingCount,
+                wigleTotalUploadedCount = uploadStatus.totalUploadedCount,
+                wigleLastUploadAtMillis = uploadStatus.lastUploadAtMillis,
+                wigleLastUploadTransId = uploadStatus.lastTransId,
+                wigleLastUploadError = uploadStatus.lastError,
+                wigleGuardAuthBlockedStatus = guardStatus.authBlockedStatus,
+                wigleGuardRateLimitedUntilMillis = guardStatus.rateLimitedUntilMillis
+            )
+        }
+    }
+}
+
+internal fun MainViewModel.uploadPendingWigleScansNow() {
+    if (_uiState.value.wigleIsUploading) return
+    _uiState.update { it.copy(wigleIsUploading = true) }
+    viewModelScope.launch(Dispatchers.IO) {
+        try {
+            val result = wigleScanUploader.uploadIfReady(force = true)
+            withContext(Dispatchers.Main) {
+                val message = when (result) {
+                    is com.vincenthzr.locationspoofer.utils.WigleUploadResult.Uploaded ->
+                        context.getString(R.string.wigle_upload_success_toast, result.uploadedCount)
+                    is com.vincenthzr.locationspoofer.utils.WigleUploadResult.Skipped ->
+                        context.getString(R.string.wigle_upload_skipped_toast, result.reason)
+                    is com.vincenthzr.locationspoofer.utils.WigleUploadResult.Failed ->
+                        context.getString(R.string.wigle_upload_failed_toast, result.message)
+                }
+                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        } finally {
+            _uiState.update { it.copy(wigleIsUploading = false) }
+            refreshWigleStatus()
+        }
+    }
 }
 
 internal fun MainViewModel.setOpencellidApiToken(token: String) {

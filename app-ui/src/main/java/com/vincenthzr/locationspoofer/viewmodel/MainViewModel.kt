@@ -22,6 +22,8 @@ import com.vincenthzr.locationspoofer.utils.EnvironmentScanner
 import com.vincenthzr.locationspoofer.utils.LSPosedManager
 import com.vincenthzr.locationspoofer.utils.OpenCellIdClient
 import com.vincenthzr.locationspoofer.utils.SelectedPoiAddress
+import com.vincenthzr.locationspoofer.utils.WigleRequestGuard
+import com.vincenthzr.locationspoofer.utils.WigleScanUploader
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +49,8 @@ class MainViewModel(
     internal val remoteCellRepository: com.vincenthzr.locationspoofer.data.repository.RemoteCellRepository,
     internal val remoteEnvironmentImporter: com.vincenthzr.locationspoofer.data.repository.RemoteEnvironmentImporter,
     internal val motionController: MotionController,
+    internal val wigleRequestGuard: WigleRequestGuard,
+    internal val wigleScanUploader: WigleScanUploader,
     internal val context: Context
 ) : ViewModel() {
     internal var lastMapMoveTime = 0L
@@ -114,6 +118,9 @@ class MainViewModel(
             altitudeVariationM = settingsRepository.altitudeVariationM,
             satelliteCountInput = settingsRepository.satelliteCount,
             wigleToken = settingsRepository.getWigleApiToken(),
+            wigleAutoEnrich = settingsRepository.wigleAutoEnrich,
+            wigleAutoUpload = settingsRepository.wigleAutoUpload,
+            wigleDonateCommercial = settingsRepository.wigleDonateCommercial,
             opencellidToken = settingsRepository.getOpencellidApiToken()
         )
     )

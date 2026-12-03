@@ -65,6 +65,21 @@ class SettingsManager(context: Context) {
         get() = prefs.getString("wigle_api_token", "") ?: ""
         set(value) = prefs.edit().putString("wigle_api_token", value).apply()
 
+    /** 是否在自动查询远程 Wi-Fi 时自动向 WiGLE 补全元数据（默认关闭以防高频触发风控） */
+    var wigleAutoEnrich: Boolean
+        get() = prefs.getBoolean("wigle_auto_enrich", false)
+        set(value) = prefs.edit().putBoolean("wigle_auto_enrich", value).apply()
+
+    /** 是否将真实本地扫描（非模拟状态）自动排队并上传至 WiGLE */
+    var wigleAutoUpload: Boolean
+        get() = prefs.getBoolean("wigle_auto_upload", true)
+        set(value) = prefs.edit().putBoolean("wigle_auto_upload", value).apply()
+
+    /** 上传至 WiGLE 时是否附带 donate=on（允许商业用途捐赠，默认关闭） */
+    var wigleDonateCommercial: Boolean
+        get() = prefs.getBoolean("wigle_donate_commercial", false)
+        set(value) = prefs.edit().putBoolean("wigle_donate_commercial", value).apply()
+
     var opencellidApiToken: String
         get() = prefs.getString("opencellid_api_token", "") ?: ""
         set(value) = prefs.edit().putString("opencellid_api_token", value).apply()
