@@ -5,12 +5,17 @@ import android.content.Context
 import android.location.Location
 import android.location.altitude.AltitudeConverter
 import android.os.Build
+import com.vincenthzr.locationspoofer.utils.RequestProxyLeaseProvider
 import kotlin.coroutines.resume
 import kotlin.math.round
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -31,10 +36,14 @@ data class TargetElevation(val surfaceMslMeters: Double, val ellipsoidMeters: Do
 /** Open-Meteo Copernicus DEM GLO-90 (EGM2008). See assets/target-elevation-source.txt. */
 object TargetElevationSource {
     private const val MAX_BYTES = 4096L
+    private const val PROXY_PREFERENCE_MS = 30L * 60_000L
+    @Volatile var defaultProxyProvider: RequestProxyLeaseProvider? = null
+    @Volatile private var preferProxyUntil = 0L
+
     private val http by lazy {
-        OkHttpClient.Builder().callTimeout(6, TimeUnit.SECONDS)
-            .connectTimeout(3, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS)
-            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+        OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS)
+            .connectTimeout(4, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS)
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(true).build()
     }
 
     /** Same canonical point for network, geoid calculation and the caller's cache. No identifiers are sent. */
@@ -50,7 +59,7 @@ object TargetElevationSource {
     suspend fun lookup(context: Context, latitudeWgs84: Double, longitudeWgs84: Double): TargetElevation? {
         if (Build.VERSION.SDK_INT < 34) return null
         val point = key(latitudeWgs84, longitudeWgs84) ?: return null
-        return withTimeoutOrNull(7_000L) {
+        return withTimeoutOrNull(14_000L) {
             // Skip the remote request when the device cannot convert this point's vertical datum.
             val zeroMsl = withContext(Dispatchers.IO) {
                 Api34.zeroMsl(context, point.substringBefore(',').toDouble(), point.substringAfter(',').toDouble())
@@ -75,22 +84,86 @@ object TargetElevationSource {
         return one.takeUnless { it.isString }?.doubleOrNull?.takeIf { it in -600.0..9_000.0 }
     }
 
-    private suspend fun readSurface(point: String): Double? = suspendCancellableCoroutine { cont ->
+    private sealed interface SurfaceFetch {
+        data class Value(val meters: Double) : SurfaceFetch
+        data object NetworkFailure : SurfaceFetch
+        data object ResponseFailure : SurfaceFetch
+    }
+
+    internal suspend fun readSurface(
+        point: String,
+        client: OkHttpClient = http,
+        proxyProvider: RequestProxyLeaseProvider? = defaultProxyProvider,
+        clock: () -> Long = System::currentTimeMillis
+    ): Double? {
         val url = "https://api.open-meteo.com/v1/elevation?latitude=${point.substringBefore(',')}&longitude=${point.substringAfter(',')}"
-        val call = http.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
+        if (proxyProvider != null && clock() < preferProxyUntil) {
+            when (val proxied = readSurfaceViaProxy(url, client, proxyProvider)) {
+                is SurfaceFetch.Value -> return proxied.meters
+                SurfaceFetch.ResponseFailure -> return null
+                SurfaceFetch.NetworkFailure -> Unit
+            }
+        }
+        when (val direct = readSurfaceOnce(url, client)) {
+            is SurfaceFetch.Value -> return direct.meters
+            SurfaceFetch.ResponseFailure -> return null
+            SurfaceFetch.NetworkFailure -> Unit
+        }
+        if (proxyProvider != null) {
+            when (val proxied = readSurfaceViaProxy(url, client, proxyProvider)) {
+                is SurfaceFetch.Value -> {
+                    preferProxyUntil = clock() + PROXY_PREFERENCE_MS
+                    return proxied.meters
+                }
+                SurfaceFetch.ResponseFailure -> return null
+                SurfaceFetch.NetworkFailure -> Unit
+            }
+        }
+        // Recover from transient direct packet loss (e.g., cross-border SYN timeout) without forcing manual retry.
+        delay(250L)
+        return (readSurfaceOnce(url, client) as? SurfaceFetch.Value)?.meters
+    }
+
+    internal fun resetRoutingHint() {
+        preferProxyUntil = 0L
+    }
+
+    private suspend fun readSurfaceViaProxy(
+        url: String,
+        client: OkHttpClient,
+        proxyProvider: RequestProxyLeaseProvider
+    ): SurfaceFetch {
+        val lease = withContext(NonCancellable) { proxyProvider.acquire() } ?: return SurfaceFetch.NetworkFailure
+        try {
+            currentCoroutineContext().ensureActive()
+            return readSurfaceOnce(url, client.newBuilder().proxy(lease.proxy).build())
+        } finally {
+            withContext(NonCancellable) {
+                runCatching { lease.release() }
+            }
+        }
+    }
+
+    private suspend fun readSurfaceOnce(url: String, client: OkHttpClient): SurfaceFetch = suspendCancellableCoroutine { cont ->
+        val call = client.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = cont.resume(null)
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resume(SurfaceFetch.NetworkFailure)
+            }
             override fun onResponse(call: Call, response: Response) {
-                val value = try {
+                val result = try {
                     response.use {
-                        val body = it.body ?: return@use null
-                        if (it.code != 200 || body.contentLength() > MAX_BYTES) return@use null
+                        val body = it.body ?: return@use SurfaceFetch.ResponseFailure
+                        if (it.code != 200 || body.contentLength() > MAX_BYTES) return@use SurfaceFetch.ResponseFailure
                         val source = body.source()
-                        if (source.request(MAX_BYTES + 1)) null else parseSurface(source.readUtf8())
+                        if (source.request(MAX_BYTES + 1)) SurfaceFetch.ResponseFailure
+                        else parseSurface(source.readUtf8())?.let(SurfaceFetch::Value) ?: SurfaceFetch.ResponseFailure
                     }
-                } catch (_: IOException) { null }
-                cont.resume(value)
+                } catch (_: IOException) {
+                    SurfaceFetch.NetworkFailure
+                }
+                if (cont.isActive) cont.resume(result)
             }
         })
     }

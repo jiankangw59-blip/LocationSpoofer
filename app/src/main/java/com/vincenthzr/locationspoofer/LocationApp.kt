@@ -65,6 +65,10 @@ class LocationApp : Application(), XposedServiceHelper.OnServiceListener {
         org.koin.java.KoinJavaComponent.get<com.vincenthzr.locationspoofer.utils.ConfigManager>(
             com.vincenthzr.locationspoofer.utils.ConfigManager::class.java
         )
+        com.vincenthzr.locationspoofer.data.elevation.TargetElevationSource.defaultProxyProvider =
+            org.koin.java.KoinJavaComponent.get(
+                com.vincenthzr.locationspoofer.utils.FeedMeProxyLeaseProvider::class.java
+            )
         XposedModuleStatus.beginConnecting()
         Thread {
             try {

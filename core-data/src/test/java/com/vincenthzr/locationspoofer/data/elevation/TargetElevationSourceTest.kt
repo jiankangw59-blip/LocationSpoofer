@@ -1,8 +1,21 @@
 package com.vincenthzr.locationspoofer.data.elevation
 
+import com.vincenthzr.locationspoofer.utils.RequestProxyLease
+import com.vincenthzr.locationspoofer.utils.RequestProxyLeaseProvider
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class TargetElevationSourceTest {
     @Test fun keysQuantizeTheSentPointAndHandlePolesDateLineAndSignedZero() {
@@ -35,5 +48,57 @@ class TargetElevationSourceTest {
         assertNull(TargetElevationSource.convert(Double.NaN,0.0))
         assertNull(TargetElevationSource.convert(0.0, -999.0))
         assertNull(TargetElevationSource.convert(0.0,Double.NaN))
+    }
+
+    @Test fun retriesDirectAutomaticallyOnTransientTimeout() {
+        TargetElevationSource.resetRoutingHint()
+        val attempts = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            if (attempts.incrementAndGet() == 1) throw SocketTimeoutException("first attempt timed out")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"elevation":[12.5]}""".toResponseBody()).build()
+        }.build()
+        try {
+            val result = runBlocking { TargetElevationSource.readSurface("30.3100,120.3200", client, proxyProvider = null) }
+            assertEquals(12.5, result!!, 0.0)
+            assertEquals(2, attempts.get())
+        } finally {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
+    }
+
+    @Test fun fallsBackToProxyLeaseAndReleasesItWhenDirectFails() {
+        TargetElevationSource.resetRoutingHint()
+        val held = AtomicBoolean(false)
+        val acquisitions = AtomicInteger()
+        val releases = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            if (!held.get()) throw SocketTimeoutException("direct blocked")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"elevation":[8.0]}""".toResponseBody()).build()
+        }.build()
+        val proxyProvider = RequestProxyLeaseProvider {
+            acquisitions.incrementAndGet()
+            held.set(true)
+            object : RequestProxyLease {
+                override val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 18765))
+                override suspend fun release() {
+                    releases.incrementAndGet()
+                    held.set(false)
+                }
+            }
+        }
+        try {
+            val result = runBlocking { TargetElevationSource.readSurface("30.3100,120.3200", client, proxyProvider = proxyProvider, clock = { 1000L }) }
+            assertEquals(8.0, result!!, 0.0)
+            assertEquals(1, acquisitions.get())
+            assertEquals(1, releases.get())
+            assertFalse(held.get())
+        } finally {
+            TargetElevationSource.resetRoutingHint()
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
     }
 }
