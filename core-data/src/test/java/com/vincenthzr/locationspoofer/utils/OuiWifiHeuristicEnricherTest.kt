@@ -17,13 +17,13 @@ class OuiWifiHeuristicEnricherTest {
             OuiWifiHeuristicEnricher.loadedOuiCount() > 8000
         )
 
-        // Real IEEE OUI prefixes from Wireshark manuf
+        // Real IEEE OUI prefixes verified from official Wireshark/IEEE manuf registry
         assertEquals(OuiVendor.TPLINK, OuiWifiHeuristicEnricher.lookupVendor("60:e3:27:12:34:56"))
-        assertEquals(OuiVendor.HUAWEI, OuiWifiHeuristicEnricher.lookupVendor("48:7d:2e:aa:bb:cc"))
+        assertEquals(OuiVendor.HUAWEI, OuiWifiHeuristicEnricher.lookupVendor("00:18:82:aa:bb:cc"))
         assertEquals(OuiVendor.XIAOMI, OuiWifiHeuristicEnricher.lookupVendor("78:11:dc:11:22:33"))
-        assertEquals(OuiVendor.ZTE, OuiWifiHeuristicEnricher.lookupVendor("28:d1:27:44:55:66"))
-        assertEquals(OuiVendor.H3C, OuiWifiHeuristicEnricher.lookupVendor("fc:d7:33:01:02:03"))
-        assertEquals(OuiVendor.RUIJIE, OuiWifiHeuristicEnricher.lookupVendor("3c:37:86:0a:0b:0c"))
+        assertEquals(OuiVendor.ZTE, OuiWifiHeuristicEnricher.lookupVendor("00:15:eb:44:55:66"))
+        assertEquals(OuiVendor.H3C, OuiWifiHeuristicEnricher.lookupVendor("00:0f:e2:01:02:03"))
+        assertEquals(OuiVendor.RUIJIE, OuiWifiHeuristicEnricher.lookupVendor("00:11:ad:0a:0b:0c"))
         assertEquals("TP-Link", MacVendorHelper.getVendor("60:e3:27:12:34:56"))
 
         // Secondary virtual BSSID with LAA bit (0x02) flipped: 0x60 | 0x02 = 0x62
@@ -60,7 +60,7 @@ class OuiWifiHeuristicEnricherTest {
             capabilities = "[WPA2-EAP-CCMP][ESS]"
         )
         val wlocOnly = OuiWifiHeuristicEnricher.ProjectionEntry(
-            bssid = "48:7d:2e:55:66:77",
+            bssid = "00:18:82:55:66:77",
             ssid = "",
             vendor = "",
             frequency = 2437, // e.g., Apple WLOC channel 6
@@ -143,7 +143,7 @@ class OuiWifiHeuristicEnricherTest {
                     }
                 ).put(
                     JSONObject().apply {
-                        put("bssid", "fc:d7:33:10:20:30")
+                        put("bssid", "00:0f:e2:10:20:30")
                         put("ssid", "")
                         put("vendor", "")
                         put("frequency", 0)
