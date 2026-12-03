@@ -655,6 +655,8 @@
     <string name="wigle_policy_card_desc">避免高频自动查询触发风控，并将真实本地扫描自动贡献至 WiGLE</string>
     <string name="wigle_auto_enrich_title">自动向 WiGLE 补全 Wi-Fi 元数据</string>
     <string name="wigle_auto_enrich_desc">默认关闭以防选点高频触发 429/封号；开启后也会优先命中本地缓存</string>
+    <string name="oui_heuristic_enrich_title">本地 IEEE OUI 启发式补全</string>
+    <string name="oui_heuristic_enrich_desc">默认关闭；WiGLE 未命中时离线按 9000+ MAC 厂商前缀与双频聚类稳定补全 SSID/信道/加密，不污染本地实采与 WiGLE 缓存</string>
     <string name="wigle_auto_upload_title">本地扫描自动上传至 WiGLE</string>
     <string name="wigle_auto_upload_desc">仅在关闭模拟、真实采集本地 Wi-Fi 时按 CSV 1.6 批量去重上传</string>
     <string name="wigle_donate_title">允许 WiGLE 商业用途捐赠 (donate)</string>

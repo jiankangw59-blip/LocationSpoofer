@@ -45,6 +45,7 @@ import com.vincenthzr.locationspoofer.viewmodel.refreshWigleStatus
 import com.vincenthzr.locationspoofer.viewmodel.setOpencellidApiToken
 import com.vincenthzr.locationspoofer.viewmodel.setWigleApiToken
 import com.vincenthzr.locationspoofer.viewmodel.setWigleAutoEnrich
+import com.vincenthzr.locationspoofer.viewmodel.setOuiHeuristicEnrich
 import com.vincenthzr.locationspoofer.viewmodel.setWigleAutoUpload
 import com.vincenthzr.locationspoofer.viewmodel.setWigleDonateCommercial
 import com.vincenthzr.locationspoofer.viewmodel.uploadPendingWigleScansNow
@@ -275,6 +276,13 @@ fun EnvTokensScreen(
                                 description = stringResource(R.string.wigle_auto_enrich_desc),
                                 checked = uiState.wigleAutoEnrich,
                                 onCheckedChange = { viewModel.setWigleAutoEnrich(it) }
+                            )
+
+                            WigleToggleRow(
+                                title = stringResource(R.string.oui_heuristic_enrich_title),
+                                description = stringResource(R.string.oui_heuristic_enrich_desc),
+                                checked = uiState.ouiHeuristicEnrich,
+                                onCheckedChange = { viewModel.setOuiHeuristicEnrich(it) }
                             )
 
                             WigleToggleRow(

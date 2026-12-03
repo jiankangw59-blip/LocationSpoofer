@@ -231,12 +231,12 @@ internal fun LocationHooker.hookWifiState(
                                 XposedHelpers.setIntField(
                                     fakeScanResult,
                                     "frequency",
-                                    wifi.optInt("frequency", 2412)
+                                    wifi.optInt("frequency", 0).takeIf { it > 0 } ?: 2412
                                 )
                                 XposedHelpers.setObjectField(
                                     fakeScanResult,
                                     "capabilities",
-                                    wifi.optString("capabilities", "[WPA2-PSK-CCMP][ESS]")
+                                    wifi.optString("capabilities", "").ifBlank { "[WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS]" }
                                 )
                                 try {
                                     val ieClass = XposedHelpers.findClassIfExists(

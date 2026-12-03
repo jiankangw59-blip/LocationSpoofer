@@ -60,6 +60,10 @@ class SettingsRepository(private val settingsManager: SettingsManager) {
         get() = settingsManager.wigleAutoEnrich
         set(value) { settingsManager.wigleAutoEnrich = value }
 
+    var ouiHeuristicEnrich: Boolean
+        get() = settingsManager.ouiHeuristicEnrich
+        set(value) { settingsManager.ouiHeuristicEnrich = value }
+
     var wigleAutoUpload: Boolean
         get() = settingsManager.wigleAutoUpload
         set(value) { settingsManager.wigleAutoUpload = value }

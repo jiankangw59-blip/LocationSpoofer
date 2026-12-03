@@ -655,6 +655,8 @@ Error details: %s</string>
     <string name="wigle_policy_card_desc">Prevent high-frequency query lockouts and upload genuine local scans to WiGLE</string>
     <string name="wigle_auto_enrich_title">Auto-enrich Wi-Fi metadata via WiGLE</string>
     <string name="wigle_auto_enrich_desc">Off by default to avoid 429/account lockouts; uses persistent local cache first when enabled</string>
+    <string name="oui_heuristic_enrich_title">Local IEEE OUI heuristic enrichment</string>
+    <string name="oui_heuristic_enrich_desc">Off by default; offline fallback using 9,000+ IEEE OUIs and dual-band clustering for missing SSID/channel/encryption without altering saved records or WiGLE cache</string>
     <string name="wigle_auto_upload_title">Auto-upload local scans to WiGLE</string>
     <string name="wigle_auto_upload_desc">Only uploads genuine non-spoofed local Wi-Fi scans in batched CSV 1.6 format</string>
     <string name="wigle_donate_title">Allow WiGLE commercial donation (donate)</string>

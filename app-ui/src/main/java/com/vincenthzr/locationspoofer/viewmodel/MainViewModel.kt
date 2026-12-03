@@ -121,6 +121,7 @@ class MainViewModel(
             satelliteCountInput = settingsRepository.satelliteCount,
             wigleToken = settingsRepository.getWigleApiToken(),
             wigleAutoEnrich = settingsRepository.wigleAutoEnrich,
+            ouiHeuristicEnrich = settingsRepository.ouiHeuristicEnrich,
             wigleAutoUpload = settingsRepository.wigleAutoUpload,
             wigleDonateCommercial = settingsRepository.wigleDonateCommercial,
             opencellidToken = settingsRepository.getOpencellidApiToken()

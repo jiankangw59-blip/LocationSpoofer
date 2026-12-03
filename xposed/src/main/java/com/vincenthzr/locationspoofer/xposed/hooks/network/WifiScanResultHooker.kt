@@ -90,11 +90,14 @@ internal fun LocationHooker.hookWifiScanResults(classLoader: ClassLoader) {
                         XposedHelpers.setIntField(fakeScanResult, "level", level)
                         XposedHelpers.setIntField(
                             fakeScanResult, "frequency",
-                            wifi.optInt("frequency", 2412)
+                            wifi.optInt("frequency", 0).takeIf { it > 0 } ?: 2412
                         )
+                        val stableCaps = realCapabilities[
+                            Math.floorMod(bssidVal.lowercase(java.util.Locale.ROOT).hashCode(), realCapabilities.size)
+                        ]
                         XposedHelpers.setObjectField(
                             fakeScanResult, "capabilities",
-                            wifi.optString("capabilities", realCapabilities.random())
+                            wifi.optString("capabilities", "").ifBlank { stableCaps }
                         )
                         // 适配 ColorOS / OxygenOS / HyperOS: 必须初始化 informationElements 和 radioChainInfos，否则 ColorOS OplusWifiScanStatistics 会报 NPE 导致 system_server 崩溃重启进入安全模式
                         try {

@@ -70,6 +70,11 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean("wigle_auto_enrich", false)
         set(value) = prefs.edit().putBoolean("wigle_auto_enrich", value).apply()
 
+    /** 是否启用基于 IEEE OUI 厂商库的本地启发式补全（仅模拟投影生效，默认关闭） */
+    var ouiHeuristicEnrich: Boolean
+        get() = prefs.getBoolean("oui_heuristic_enrich", false)
+        set(value) = prefs.edit().putBoolean("oui_heuristic_enrich", value).apply()
+
     /** 是否将真实本地扫描（非模拟状态）自动排队并上传至 WiGLE */
     var wigleAutoUpload: Boolean
         get() = prefs.getBoolean("wigle_auto_upload", true)

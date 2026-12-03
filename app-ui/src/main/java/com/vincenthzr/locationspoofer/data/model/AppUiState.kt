@@ -130,6 +130,7 @@ data class AppState(
     val googleApiKey: String = "",
     val wigleToken: String = "",
     val wigleAutoEnrich: Boolean = false,
+    val ouiHeuristicEnrich: Boolean = false,
     val wigleAutoUpload: Boolean = true,
     val wigleDonateCommercial: Boolean = false,
     val wiglePendingUploadCount: Int = 0,

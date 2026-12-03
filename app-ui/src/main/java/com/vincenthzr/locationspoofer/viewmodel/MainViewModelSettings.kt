@@ -531,6 +531,24 @@ internal fun MainViewModel.setWigleAutoEnrich(enabled: Boolean) {
     _uiState.update { it.copy(wigleAutoEnrich = enabled) }
 }
 
+internal fun MainViewModel.setOuiHeuristicEnrich(enabled: Boolean) {
+    settingsRepository.ouiHeuristicEnrich = enabled
+    _uiState.update { it.copy(ouiHeuristicEnrich = enabled) }
+    val lat = _uiState.value.latitudeInput.toDoubleOrNull()
+    val lng = _uiState.value.longitudeInput.toDoubleOrNull()
+    if (lat != null && lng != null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            evaluateMockCapabilitiesSuspend(lat, lng)
+            if (_uiState.value.isSpoofingActive) {
+                val wifiJson = _uiState.value.collectedWifiJson
+                if (wifiJson.startsWith("{")) {
+                    locationRepository.patchConfig { it.put("wifi_json", org.json.JSONObject(wifiJson)) }
+                }
+            }
+        }
+    }
+}
+
 internal fun MainViewModel.setWigleAutoUpload(enabled: Boolean) {
     settingsRepository.wigleAutoUpload = enabled
     _uiState.update { it.copy(wigleAutoUpload = enabled) }

@@ -334,6 +334,9 @@ internal fun MainViewModel.locationToJson(
         put("connectedWifi", connectedObj ?: org.json.JSONObject.NULL)
         put("nearbyWifi", nearbyArr)
     }
+    if (settingsRepository.ouiHeuristicEnrich) {
+        com.vincenthzr.locationspoofer.utils.OuiWifiHeuristicEnricher.enrichWifiJson(wifiResultObj)
+    }
     val wifiArr = wifiResultObj // 根据需要赋值以匹配其余的方法变量，或者直接返回 wifiResultObj.toString()
 
 
