@@ -65,6 +65,9 @@ class MainViewModel(
     internal val pointHeightCache by lazy {
         com.vincenthzr.locationspoofer.data.elevation.PointHeightCache(java.io.File(context.cacheDir, "point-surface-glo90-v1"))
     }
+    internal val nearbyPoiProvider by lazy {
+        com.vincenthzr.locationspoofer.utils.NearbyPoiProvider(context)
+    }
     internal var pointConfigurationJob: Job? = null
     internal var draggingPointConfigurationJob: Job? = null
     internal var selectedPoiAddress: SelectedPoiAddress? = null

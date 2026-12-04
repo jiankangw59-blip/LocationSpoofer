@@ -352,6 +352,9 @@ internal suspend fun MainViewModel.evaluateMockCapabilitiesSuspend(lat: Double, 
                 )
             }
         } else {
+            if (settingsRepository.ouiHeuristicEnrich) {
+                nearbyPoiProvider.ensureCached(lat, lng)
+            }
             val (wifiJson, cellJson, btJson) = locationToJson(validRecords, lat, lng)
             val hasW = try {
                 val obj = org.json.JSONObject(wifiJson)

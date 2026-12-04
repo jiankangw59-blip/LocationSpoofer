@@ -5,8 +5,11 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class OuiWifiHeuristicEnricherTest {
 
@@ -174,5 +177,80 @@ class OuiWifiHeuristicEnricherTest {
         assertEquals(nearby0.getString("ssid"), connected.getString("ssid"))
         assertEquals(nearby0.getInt("frequency"), connected.getInt("frequency"))
         assertEquals(nearby0.getString("capabilities"), connected.getString("capabilities"))
+    }
+
+    @Test
+    fun poiExtractionMapsChainsFiltersNonApsAndRespectsUtf832ByteLimit() {
+        assertEquals("Starbucks", OuiWifiHeuristicEnricher.extractPoiSsidCandidate(NearbyPoiHint("星巴克(湖滨银泰店)", "餐饮服务;咖啡厅")))
+        assertEquals("Atour_Guest", OuiWifiHeuristicEnricher.extractPoiSsidCandidate(NearbyPoiHint("杭州西湖亚朵酒店", "住宿服务;宾馆酒店", "100100")))
+        assertEquals("luckincoffee", OuiWifiHeuristicEnricher.extractPoiSsidCandidate(NearbyPoiHint("瑞幸咖啡(延安路店)", "餐饮服务;咖啡厅")))
+
+        assertNull(OuiWifiHeuristicEnricher.extractPoiSsidCandidate(NearbyPoiHint("公共厕所", "生活服务;公共厕所")))
+        assertNull(OuiWifiHeuristicEnricher.extractPoiSsidCandidate(NearbyPoiHint("银泰停车场出口", "交通设施;停车场")))
+        assertNull(OuiWifiHeuristicEnricher.extractPoiSsidCandidate(NearbyPoiHint("工商银行ATM", "金融保险;ATM")))
+
+        val longVenue = OuiWifiHeuristicEnricher.extractPoiSsidCandidate(
+            NearbyPoiHint("杭州西湖湖滨国际高端商业科技文化综合广场大楼", "商务住宅;楼宇", "120201")
+        )
+        assertTrue(longVenue != null && longVenue.isNotBlank())
+        assertTrue(
+            "Base SSID must stay well within 32 UTF-8 bytes for _5G suffix, got ${longVenue!!.toByteArray(Charsets.UTF_8).size}",
+            longVenue.toByteArray(Charsets.UTF_8).size <= 26
+        )
+    }
+
+    @Test
+    fun poiFusionPrioritizesEnterpriseApsProtectsIspOntsAndAvoidsDuplicates() {
+        val pois = listOf(
+            NearbyPoiHint("星巴克(湖滨店)", "餐饮服务;咖啡厅", "050500", 25),
+            NearbyPoiHint("亚朵酒店(西湖店)", "住宿服务;酒店", "100100", 40),
+            NearbyPoiHint("湖滨停车场入口", "交通设施;停车场", "150900", 15),
+            NearbyPoiHint("瑞幸咖啡(龙翔桥店)", "餐饮服务;咖啡厅", "050500", 60)
+        )
+        val h3c24 = OuiWifiHeuristicEnricher.ProjectionEntry("00:0f:e2:10:20:30", "", "", 2437, "")
+        val h3c5 = OuiWifiHeuristicEnricher.ProjectionEntry("00:0f:e2:10:20:31", "", "", 0, "")
+        val ruijie = OuiWifiHeuristicEnricher.ProjectionEntry("00:11:ad:22:33:44", "", "", 2412, "")
+        val zteOnt = OuiWifiHeuristicEnricher.ProjectionEntry("00:15:eb:55:66:77", "", "", 2462, "")
+
+        val enriched = OuiWifiHeuristicEnricher.enrichBatch(listOf(h3c24, h3c5, ruijie, zteOnt), pois)
+
+        // Enterprise dual-band cluster gets a chain venue + coherent _5G sibling
+        assertEquals("Starbucks", enriched[0].ssid)
+        assertEquals("Starbucks_5G", enriched[1].ssid)
+        // Second unrelated enterprise AP gets the next distinct venue (no duplicate Starbucks)
+        assertEquals("Atour_Guest", enriched[2].ssid)
+        // ISP ONT never adopts a commercial POI shop name
+        assertTrue(
+            "ISP ONT should keep carrier naming, got ${enriched[3].ssid}",
+            enriched[3].ssid.startsWith("ChinaNet-") || enriched[3].ssid.startsWith("CMCC-") || enriched[3].ssid.startsWith("CU_")
+        )
+        // Every generated SSID strictly respects 32-byte UTF-8 Wi-Fi limit
+        for (item in enriched) {
+            assertTrue(item.ssid.toByteArray(Charsets.UTF_8).size <= 32)
+        }
+    }
+
+    @Test
+    fun nearbyPoiCachePersistsAcrossReloadsAndExpiresByTtl() {
+        val dir = Files.createTempDirectory("nearby_poi_cache_test").toFile()
+        try {
+            val file = File(dir, "nearby_poi_cache.json")
+            var now = 1_700_000_000_000L
+            val writer = NearbyPoiCache(file, clock = { now })
+            val pois = listOf(NearbyPoiHint("星巴克(西湖店)", "咖啡厅", "050500", 30))
+            writer.put(30.2512, 120.1631, pois)
+
+            // Reload from disk with nearby coordinate in same ~110m grid (30.251, 120.163)
+            val reader = NearbyPoiCache(file, clock = { now })
+            val hit = reader.peek(30.2514, 120.1634)
+            assertEquals(1, hit?.size)
+            assertEquals("星巴克(西湖店)", hit?.first()?.title)
+
+            // After 8 days TTL expires
+            now += 8L * 24 * 60 * 60_000L
+            assertNull(reader.peek(30.2512, 120.1631))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }
