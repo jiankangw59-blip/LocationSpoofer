@@ -37,4 +37,36 @@ class BleObservationTest {
         assertTrue(task.isCancelled)
         assertEquals(1, stopped)
     }
+
+    @Test fun aggregatesMultiPacketBleWindowPreferringScanRecordNameRicherPayloadAndMedianRssi() {
+        val shortAdv = byteArrayOf(0x02, 0x01, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00)
+        val fullAdv = byteArrayOf(0x02, 0x01, 0x06, 0x05, 0x09, 'B'.code.toByte(), 'E'.code.toByte(), 'A'.code.toByte(), 'C'.code.toByte(), 0x00, 0x00)
+        val aggregated = aggregateBleObservations(listOf(
+            RawBleSample("aa:bb:cc:dd:ee:01", null, null, -95, shortAdv),
+            RawBleSample("AA:BB:CC:DD:EE:01", "LegacyName", "BEAC", -62, fullAdv),
+            RawBleSample("AA:BB:CC:DD:EE:01", null, null, -60, shortAdv),
+            RawBleSample("aa:bb:cc:dd:ee:02", "DeviceOnly", null, -70, null)
+        ))
+        assertEquals(2, aggregated.size)
+        val first = aggregated[0]
+        assertEquals("AA:BB:CC:DD:EE:01", first.address)
+        assertEquals("BEAC", first.name)
+        assertEquals(-62, first.rssi)
+        assertEquals("0201060509424541430000", first.scanRecordHex)
+        val second = aggregated[1]
+        assertEquals("AA:BB:CC:DD:EE:02", second.address)
+        assertEquals("DeviceOnly", second.name)
+        assertEquals(-70, second.rssi)
+        assertEquals("", second.scanRecordHex)
+    }
+
+    @Test fun mergeBluetoothMetadataPreservesNonEmptyNameAndRicherPayload() {
+        val (name1, hex1) = mergeBluetoothMetadata("DingTalk-Beacon", "0201060509424541430000", "", "0201060000")
+        assertEquals("DingTalk-Beacon", name1)
+        assertEquals("0201060509424541430000", hex1)
+
+        val (name2, hex2) = mergeBluetoothMetadata("", "0201060000", "NewBeacon", "0201060509424541430000")
+        assertEquals("NewBeacon", name2)
+        assertEquals("0201060509424541430000", hex2)
+    }
 }

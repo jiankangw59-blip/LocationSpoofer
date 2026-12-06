@@ -36,4 +36,23 @@ class BleDeliveryStateTest {
         assertEquals(listOf("a"), replacement.track(mapOf("AA" to "a"), 10000).found)
         assertFalse(replacement.batchDue(10001, 5000))
     }
+
+    @Test fun `native BLE suppression isolates remote points while honoring explicit toggle when fixtures exist`() {
+        assertFalse(shouldSuppressNativeBle(active = false, mockBluetooth = true, hasBluetoothFixtures = true))
+        assertFalse(shouldSuppressNativeBle(active = false, mockBluetooth = false, hasBluetoothFixtures = false))
+        // Remote point: no BLE fixtures, UI forces mock_bluetooth=false -> must still suppress real BLE.
+        assertTrue(shouldSuppressNativeBle(active = true, mockBluetooth = false, hasBluetoothFixtures = false))
+        assertTrue(shouldSuppressNativeBle(active = true, mockBluetooth = true, hasBluetoothFixtures = false))
+        // Local point with fixtures: suppress when mockBluetooth=true, pass through when explicitly disabled.
+        assertTrue(shouldSuppressNativeBle(active = true, mockBluetooth = true, hasBluetoothFixtures = true))
+        assertFalse(shouldSuppressNativeBle(active = true, mockBluetooth = false, hasBluetoothFixtures = true))
+    }
+
+    @Test fun `BLE RSSI jitter respects enable flag and bounds`() {
+        assertEquals(-63, applyBleRssiJitter(-65, enableJitter = true, delta = 2))
+        assertEquals(-67, applyBleRssiJitter(-65, enableJitter = true, delta = -2))
+        assertEquals(-65, applyBleRssiJitter(-65, enableJitter = false, delta = 2))
+        assertEquals(-127, applyBleRssiJitter(-127, enableJitter = true, delta = -2))
+        assertEquals(20, applyBleRssiJitter(20, enableJitter = true, delta = 2))
+    }
 }

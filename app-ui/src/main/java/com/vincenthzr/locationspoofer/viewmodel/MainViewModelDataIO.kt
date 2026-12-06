@@ -196,13 +196,20 @@ internal suspend fun MainViewModel.saveEnvironmentData(
         val btArr = org.json.JSONArray(bluetoothJson)
         for (i in 0 until btArr.length()) {
             val obj = btArr.getJSONObject(i)
-            val address = obj.optString("address")
+            val address = obj.optString("address").trim().uppercase(java.util.Locale.ROOT)
             if (address.isEmpty()) continue
+            val existing = environmentDao.getBluetoothDevice(address)
+            val (mergedName, mergedHex) = com.vincenthzr.locationspoofer.utils.mergeBluetoothMetadata(
+                existingName = existing?.name,
+                existingHex = existing?.scanRecordHex,
+                newName = obj.optString("name", ""),
+                newHex = obj.optString("scanRecordHex", "")
+            )
             environmentDao.insertBluetoothDevice(
                 com.vincenthzr.locationspoofer.data.db.BluetoothDevice(
                     address,
-                    obj.optString("name", ""),
-                    obj.optString("scanRecordHex", "")
+                    mergedName,
+                    mergedHex
                 )
             )
             environmentDao.insertLocationBluetooth(

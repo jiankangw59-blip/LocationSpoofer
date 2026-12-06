@@ -30,3 +30,20 @@ internal class BleDeliveryState<T>(startedAt: Long) {
         return true
     }
 }
+
+/**
+ * Empty remote environments write `mock_bluetooth=false` alongside an empty `bluetooth_json`
+ * and still require native BLE suppression so nearby beacons never leak. Only when fixtures
+ * exist and the user explicitly turned off `mock_bluetooth` should native BLE pass through.
+ */
+internal fun shouldSuppressNativeBle(
+    active: Boolean,
+    mockBluetooth: Boolean,
+    hasBluetoothFixtures: Boolean
+): Boolean = active && (mockBluetooth || !hasBluetoothFixtures)
+
+internal fun applyBleRssiJitter(
+    baseRssi: Int,
+    enableJitter: Boolean,
+    delta: Int
+): Int = (baseRssi + if (enableJitter) delta else 0).coerceIn(-127, 20)

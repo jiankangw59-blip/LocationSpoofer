@@ -121,7 +121,7 @@ internal class ColorOs16BleDelivery(module: LocationHooker, loader: ClassLoader)
             val info = chain.args[0]!!
             val who = ColorOsCaller(get(info, "callingUid") as Int, get(info, "callingPackage") as? String)
             val config = module.readConfig()
-            if (ready && synthetic.current != true && config != null && target(who, config, chain.thisObject)) null
+            if (ready && synthetic.current != true && config != null && suppressNative(config) && target(who, config, chain.thisObject)) null
             else chain.proceed(chain.args.toTypedArray())
         }
         // Only an app-requested flush may bypass reportDelay. Hardware thresholds and
@@ -394,7 +394,7 @@ internal class ColorOs16BleDelivery(module: LocationHooker, loader: ClassLoader)
                 if (module.retiringGeneration && recipient in retiringRecipients) return@hookAllMethods null
                 val registration = callbacks[chain.thisObject]
                 val config = module.readConfig()
-                val suppress = if (ready && synthetic.current != true && registration != null && config != null) guard("filter") {
+                val suppress = if (ready && synthetic.current != true && registration != null && config != null && suppressNative(config)) guard("filter") {
                     val helper = registration.helper.get() ?: return@guard false
                     val app = registration.app.get() ?: return@guard false
                     val map = get(helper, "mScannerMap") ?: return@guard false
@@ -408,6 +408,7 @@ internal class ColorOs16BleDelivery(module: LocationHooker, loader: ClassLoader)
 
     internal fun prepareReloadHandoff(): Array<Any> {
         val config = module.readConfig() ?: return emptyArray()
+        if (!suppressNative(config)) return emptyArray()
         val snapshot = synchronized(callbacks) { callbacks.entries.map { it.key to it.value } }
         val nativeCallbacks = snapshot.filter { (_, registration) ->
             guard("reload recipient") {
@@ -442,9 +443,16 @@ internal class ColorOs16BleDelivery(module: LocationHooker, loader: ClassLoader)
         return true
     }
 
+    private fun suppressNative(config: JSONObject): Boolean = shouldSuppressNativeBle(
+        active = config.optBoolean("active", false),
+        mockBluetooth = config.optBoolean("mock_bluetooth", true),
+        hasBluetoothFixtures = (config.optJSONArray("bluetooth_json")?.length() ?: 0) > 0
+    )
+
     private fun results(config: JSONObject): List<ScanResult> {
         if (!config.optBoolean("mock_bluetooth", true)) return emptyList()
         val entries = config.optJSONArray("bluetooth_json") ?: return emptyList()
+        val enableJitter = config.optBoolean("enable_jitter", true)
         val parse = method(type("android.bluetooth.le.ScanRecord"), "parseFromBytes", ByteArray::class.java)
         return (0 until entries.length().coerceAtMost(200)).mapNotNull { index -> guard("fixture") {
             val data = entries.optJSONObject(index) ?: return@guard null
@@ -454,7 +462,12 @@ internal class ColorOs16BleDelivery(module: LocationHooker, loader: ClassLoader)
             val bytes = buildScanRecordBytes(data.optString("name"),
                 data.optString("scanRecordHex", data.optString("rawBytes")), address)
             val record = parse.invoke(null, bytes)
-            createScanResult(loader, device, record, data.optInt("rssi", -65).coerceIn(-127, 20),
+            val rssi = applyBleRssiJitter(
+                baseRssi = data.optInt("rssi", -65),
+                enableJitter = enableJitter,
+                delta = kotlin.random.Random.nextInt(-2, 3)
+            )
+            createScanResult(loader, device, record, rssi,
                 SystemClock.elapsedRealtimeNanos()) as? ScanResult
         } }.distinctBy { it.device.address }
     }

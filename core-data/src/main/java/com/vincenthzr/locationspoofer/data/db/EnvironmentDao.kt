@@ -18,6 +18,9 @@ interface EnvironmentDao {
     @Query("SELECT * FROM cell_devices WHERE cellKey = :key LIMIT 1")
     suspend fun getCellDevice(key: String): CellDevice?
 
+    @Query("SELECT * FROM bluetooth_devices WHERE address = :address LIMIT 1")
+    suspend fun getBluetoothDevice(address: String): BluetoothDevice?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLocation(record: LocationRecord): Long
 

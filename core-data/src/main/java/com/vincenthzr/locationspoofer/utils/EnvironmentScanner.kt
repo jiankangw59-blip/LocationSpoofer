@@ -18,6 +18,7 @@ import org.json.JSONObject
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -351,24 +352,40 @@ class EnvironmentScanner(private val context: Context) {
 
             lateinit var callback: ScanCallback
             val startUs = SystemClock.elapsedRealtimeNanos() / 1_000L
+            val scanSettings = ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .build()
             val window = collectBleWindow<ScanResult>(2000L, start = { offer, fail ->
                 callback = object : ScanCallback() {
                     override fun onScanResult(callbackType: Int, result: ScanResult?) { result?.let(offer) }
                     override fun onBatchScanResults(results: MutableList<ScanResult>?) { results?.forEach(offer) }
                     override fun onScanFailed(errorCode: Int) { fail() }
                 }
-                scanner.startScan(callback)
+                scanner.startScan(null, scanSettings, callback)
             }, stop = { scanner.stopScan(callback) })
             // A changed radio/permission at either end is not a successful empty observation.
             if (!hasCapturePermissions()) return@withContext BleObservation(BleScanStatus.PERMISSION_DENIED)
             if (!adapter.isEnabled) return@withContext BleObservation(BleScanStatus.ADAPTER_OFF)
             if (window == null) return@withContext BleObservation(BleScanStatus.FAILED)
+            val aggregated = aggregateBleObservations(window.mapNotNull { res ->
+                val address = try { res.device.address } catch (_: SecurityException) { null } ?: return@mapNotNull null
+                val deviceName = try { res.device.name } catch (_: SecurityException) { null }
+                RawBleSample(
+                    address = address,
+                    deviceName = deviceName,
+                    scanRecordName = res.scanRecord?.deviceName,
+                    rssi = res.rssi,
+                    scanRecordBytes = res.scanRecord?.bytes
+                )
+            })
             val records = JSONArray()
-            window.distinctBy { it.device.address }.forEach { res ->
-                val obj = JSONObject().put("address", res.device.address)
-                    .put("name", res.device.name ?: "").put("rssi", res.rssi)
-                res.scanRecord?.bytes?.let { bytes ->
-                    obj.put("scanRecordHex", bytes.joinToString("") { "%02X".format(it) })
+            aggregated.forEach { item ->
+                val obj = JSONObject()
+                    .put("address", item.address)
+                    .put("name", item.name)
+                    .put("rssi", item.rssi)
+                if (item.scanRecordHex.isNotEmpty()) {
+                    obj.put("scanRecordHex", item.scanRecordHex)
                 }
                 records.put(obj)
             }
