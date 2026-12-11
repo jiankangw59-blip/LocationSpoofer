@@ -18,10 +18,33 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.cos
 import kotlin.math.floor
 
-data class OfflineCellIndexInfo(val mcc: Int, val rows: Int, val importedAt: Long, val sourceSha256: String)
+data class OfflineCellIndexInfo(
+    val mcc: Int,
+    val rows: Int,
+    val importedAt: Long,
+    val sourceSha256: String,
+    val maxObservationAgeDays: Long = 548L
+)
 data class OfflineCellCandidate(val identity: RemoteCellIdentity, val latitude: Double, val longitude: Double,
     val distanceMeters: Double, val updatedAt: Long)
 data class OfflineCellSearchResult(val candidates: List<OfflineCellCandidate>, val report: JSONObject)
+
+/**
+ * Picks the closest non-excluded offline LTE seed. When previous seeds failed in WLOC,
+ * prefers a seed from a different eNodeB (`ci ushr 8`) so retries don't waste attempts on
+ * multiple retired sectors of the same physical tower.
+ */
+internal fun selectDiverseOfflineCellSeed(
+    candidates: List<OfflineCellCandidate>,
+    excluded: Set<RemoteCellIdentity>
+): RemoteCellIdentity? {
+    val remaining = candidates.filter { it.identity !in excluded }
+    if (remaining.isEmpty()) return null
+    if (excluded.isEmpty()) return remaining.first().identity
+    val triedEnbs = excluded.map { Triple(it.mnc, it.tac, it.id ushr 8) }.toSet()
+    return remaining.firstOrNull { Triple(it.identity.mnc, it.identity.tac, it.identity.id ushr 8) !in triedEnbs }?.identity
+        ?: remaining.first().identity
+}
 
 /** Private read-only data index. No hardware scans, resident connection, polling or external service. */
 class OfflineCellSeedIndex(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
@@ -41,13 +64,15 @@ class OfflineCellSeedIndex(private val file: File, private val clock: () -> Long
         val metadata = db.rawQuery("SELECT key,value FROM metadata", null).use { cursor ->
             buildMap { while (cursor.moveToNext()) { require(size < 32); put(cursor.getString(0), cursor.getString(1)) } }
         }
-        require(metadata["format"] == "locationspoofer-lte-index-v1" && metadata["source"] == "OpenCellID" &&
+        require(metadata["format"] == "locationspoofer-lte-index-v1" &&
+            metadata["source"] in setOf("OpenCellID", "OpenCellID+MLS", "MLS") &&
             metadata["radio"] == "LTE" && metadata["grid_degrees"] == "0.01") { "Unsupported cell index format" }
         val mcc = checkNotNull(metadata["mcc"]).toInt(); val rows = checkNotNull(metadata["rows"]).toInt()
         val imported = checkNotNull(metadata["imported_at"]).toLong(); val hash = checkNotNull(metadata["source_sha256"])
-        require(mcc in 1..999 && rows in 1..2_000_000 && imported > 0 && hash.matches(Regex("[a-f0-9]{64}")))
+        val maxAgeDays = metadata["max_observation_age_days"]?.toLongOrNull()?.takeIf { it in 1L..3650L } ?: 548L
+        require(mcc in 1..999 && rows in 1..4_000_000 && imported > 0 && hash.matches(Regex("[a-f0-9]{64}")))
         db.rawQuery("SELECT mcc,mnc,tac,ci,lat,lon,updated,grid_lat,grid_lon FROM cells LIMIT 0", null).close()
-        return OfflineCellIndexInfo(mcc, rows, imported, hash)
+        return OfflineCellIndexInfo(mcc, rows, imported, hash, maxAgeDays)
     }
 
     suspend fun status(): OfflineCellIndexInfo? = mutex.withLock { withContext(Dispatchers.IO) {
@@ -64,7 +89,7 @@ class OfflineCellSeedIndex(private val file: File, private val clock: () -> Long
                 while (true) {
                     coroutineContext.ensureActive()
                     val count = input.read(buffer); if (count < 0) break
-                    size += count; require(size <= 128L * 1024 * 1024) { "Cell index exceeds 128 MiB" }
+                    size += count; require(size <= 256L * 1024 * 1024) { "Cell index exceeds 256 MiB" }
                     output.write(buffer, 0, count)
                 }
             }
@@ -127,7 +152,8 @@ class OfflineCellSeedIndex(private val file: File, private val clock: () -> Long
                                     identity.validate(); require(identity.mcc == index!!.mcc)
                                     val lat = cursor.getDouble(4); val lon = cursor.getDouble(5); val updated = cursor.getLong(6)
                                     require(lat in -85.05112878..85.05112878 && lon in -180.0..180.0 && updated > 0 && updated <= now + 300_000)
-                                    if (now - updated > 548L * 86_400_000) { rejected++; continue }
+                                    val maxAgeMs = index!!.maxObservationAgeDays * 86_400_000L
+                                    if (now - updated > maxAgeMs) { rejected++; continue }
                                     val distance = GeoMath.distance(CoordinateUtils.LatLng(latitude, longitude), CoordinateUtils.LatLng(lat, lon))
                                     if (distance <= radius) points[identity] = OfflineCellCandidate(identity, lat, lon, distance, updated)
                                 } catch (_: IllegalArgumentException) { rejected++ }
@@ -137,7 +163,9 @@ class OfflineCellSeedIndex(private val file: File, private val clock: () -> Long
                     stages.put(JSONObject().put("radius_meters", radius).put("examined", examined).put("valid_candidates", points.size))
                 }
             }
-            val selected = points.values.sortedBy { it.distanceMeters }.take(256)
+            val selected = points.values
+                .sortedWith(compareBy<OfflineCellCandidate> { it.distanceMeters }.thenByDescending { it.updatedAt })
+                .take(256)
             if (points.size > 256) limits += "RECORD_LIMIT"
             val report = JSONObject().put("available", available).put("radio", "LTE").put("stages", stages)
                 .put("candidates", selected.size).put("rejected", rejected).put("limits", JSONArray(limits.sorted()))

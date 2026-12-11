@@ -41,7 +41,7 @@ class RemoteCellRepository(
             }
             if (found == null) {
                 // Discovery is cached across attempts; only genuine WLOC misses advance to another seed.
-                for (attempt in 0 until 3) {
+                for (attempt in 0 until 6) {
                     val seed = client.findSeed(lat, lng, settings.getOpencellidApiToken(), preferredRadio, tried) ?: break
                     tried += seed
                     try { found = client.query(lat, lng, region, seed); break }

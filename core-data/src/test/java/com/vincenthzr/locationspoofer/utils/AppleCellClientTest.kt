@@ -33,6 +33,21 @@ class AppleCellClientTest {
         assertEquals(111.319, query(body).points.single().distanceMeters, 0.01)
     }
 
+    @Test fun offlineSeedRetriesPreferDistinctEnodeBThenFallBackToSameTower() {
+        val sector1 = RemoteCellIdentity(RemoteCellRadio.LTE, 460, 0, 1000, (500L shl 8) + 1)
+        val sector2 = RemoteCellIdentity(RemoteCellRadio.LTE, 460, 0, 1000, (500L shl 8) + 2)
+        val otherTower = RemoteCellIdentity(RemoteCellRadio.LTE, 460, 1, 2000, (600L shl 8) + 1)
+        val candidates = listOf(
+            OfflineCellCandidate(sector1, 28.36, 112.82, 100.0, 1_700_000_000_000L),
+            OfflineCellCandidate(sector2, 28.36, 112.82, 120.0, 1_700_000_000_000L),
+            OfflineCellCandidate(otherTower, 28.36, 112.82, 500.0, 1_700_000_000_000L)
+        )
+        assertEquals(sector1, selectDiverseOfflineCellSeed(candidates, emptySet()))
+        assertEquals(otherTower, selectDiverseOfflineCellSeed(candidates, setOf(sector1)))
+        assertEquals(sector2, selectDiverseOfflineCellSeed(candidates, setOf(sector1, otherTower)))
+        assertNull(selectDiverseOfflineCellSeed(candidates, setOf(sector1, sector2, otherTower)))
+    }
+
     private fun query(body: ByteArray, latitude: Double = 30.0, longitude: Double = 113.0,
         mnc: Int = 0): RemoteCellSnapshot {
         val http = OkHttpClient.Builder().addInterceptor { chain ->

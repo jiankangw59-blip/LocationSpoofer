@@ -41,7 +41,7 @@ class AppleCellClient(private val client: OkHttpClient = OkHttpClient.Builder()
             val indexed = offlineSeeds?.search(latitude, longitude, preferredRadio)
             if (indexed != null && indexed.candidates.isNotEmpty()) {
                 // Exhausting a known local candidate pool must not repeat a 29-box online scan.
-                return indexed.candidates.firstOrNull { it.identity !in excluded }?.identity
+                return selectDiverseOfflineCellSeed(indexed.candidates, excluded)
             }
         } catch (error: kotlinx.coroutines.CancellationException) { throw error }
         catch (_: Exception) { android.util.Log.w("LocationSpoofer", "Offline cell index unavailable; using configured online source") }
