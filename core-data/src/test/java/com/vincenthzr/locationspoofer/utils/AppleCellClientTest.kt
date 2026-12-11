@@ -48,6 +48,42 @@ class AppleCellClientTest {
         assertNull(selectDiverseOfflineCellSeed(candidates, setOf(sector1, sector2, otherTower)))
     }
 
+    @Test fun offlineSeedBatchBalancesAcrossCarriersTacsAndEnodeBs() {
+        val c1 = RemoteCellIdentity(RemoteCellRadio.LTE, 460, 11, 34671, (100L shl 8) + 1)
+        val c2 = RemoteCellIdentity(RemoteCellRadio.LTE, 460, 11, 34672, (101L shl 8) + 1)
+        val c3 = RemoteCellIdentity(RemoteCellRadio.LTE, 460, 0, 29643, (200L shl 8) + 1)
+        val c4 = RemoteCellIdentity(RemoteCellRadio.LTE, 460, 0, 29643, (200L shl 8) + 2)
+        val c5 = RemoteCellIdentity(RemoteCellRadio.LTE, 460, 1, 50001, (300L shl 8) + 1)
+        val candidates = listOf(c1, c2, c3, c4, c5).mapIndexed { idx, id ->
+            OfflineCellCandidate(id, 28.36, 112.82, 100.0 * (idx + 1), 1_700_000_000_000L)
+        }
+        val batch = selectDiverseOfflineCellSeedBatch(candidates, emptySet(), maxBatchSize = 4)
+        // First picks c1 (mnc=11), then untried carrier mnc=0 (c3), then untried carrier mnc=1 (c5), then c2 (mnc=11, new tac)
+        assertEquals(listOf(c1, c3, c5, c2), batch)
+    }
+
+    @Test fun batchQueryAdoptsMultipleCarriersInSameCountry() {
+        val body = ByteArray(10) + lteRecord(0, 300, 3_000_100_000L) + lteRecord(15, 301, 3_000_200_000L)
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .body(body.toResponseBody()).build()
+        }.build()
+        val seeds = listOf(
+            RemoteCellIdentity(RemoteCellRadio.LTE, 460, 11, 321, 100),
+            RemoteCellIdentity(RemoteCellRadio.LTE, 460, 0, 321, 300)
+        )
+        try {
+            val snapshot = runBlocking {
+                AppleCellClient(http).queryBatch(30.0, 113.0, RemoteWifiRegion.MAINLAND_CHINA, seeds)
+            }
+            assertEquals(listOf(0, 15), snapshot.points.map { it.identity.mnc })
+            assertEquals(seeds[1], snapshot.seed)
+        } finally {
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
+
     private fun query(body: ByteArray, latitude: Double = 30.0, longitude: Double = 113.0,
         mnc: Int = 0): RemoteCellSnapshot {
         val http = OkHttpClient.Builder().addInterceptor { chain ->

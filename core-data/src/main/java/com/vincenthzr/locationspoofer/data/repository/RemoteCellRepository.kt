@@ -40,11 +40,12 @@ class RemoteCellRepository(
                 catch (error: RemoteCellNoCoverageException) { noCoverage = error }
             }
             if (found == null) {
-                // Discovery is cached across attempts; only genuine WLOC misses advance to another seed.
-                for (attempt in 0 until 6) {
-                    val seed = client.findSeed(lat, lng, settings.getOpencellidApiToken(), preferredRadio, tried) ?: break
-                    tried += seed
-                    try { found = client.query(lat, lng, region, seed); break }
+                // Discovery is cached across attempts; offline pools probe diverse batches of up to 16 seeds per WLOC request.
+                for (attempt in 0 until 4) {
+                    val batch = client.findSeedBatch(lat, lng, settings.getOpencellidApiToken(), preferredRadio, tried)
+                    if (batch.isEmpty()) break
+                    tried += batch
+                    try { found = client.queryBatch(lat, lng, region, batch); break }
                     catch (error: RemoteCellNoCoverageException) { noCoverage = error }
                 }
                 if (found == null) throw (noCoverage ?: RemoteCellNoSeedException())

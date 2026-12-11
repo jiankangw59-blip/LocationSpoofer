@@ -54,6 +54,18 @@ class AppleCellCodecTest {
         assertTrue(contains(nrRequest, hex("18ffffffffff01")))
     }
 
+    @Test fun requestBatchSupportsLargeMultiSeedPayloadWithTwoByteLengthHeader() {
+        val seeds = (1..16).map { i ->
+            RemoteCellIdentity(RemoteCellRadio.LTE, 460, if (i % 2 == 0) 0 else 11, 29600 + i, 100_000_000L + i)
+        }
+        val bytes = AppleCellCodec.requestBatch(seeds)
+        // Prefix is 55 bytes, followed by 2-byte big-endian payload length
+        val headerLen = 57
+        val encodedPayloadLen = ((bytes[55].toInt() and 0xff) shl 8) or (bytes[56].toInt() and 0xff)
+        assertTrue(encodedPayloadLen > 255)
+        assertEquals(headerLen + encodedPayloadLen, bytes.size)
+    }
+
     @Test(expected = IllegalArgumentException::class) fun rejectsLteIdentityOutside28Bits() {
         AppleCellCodec.request(RemoteCellIdentity(RemoteCellRadio.LTE, 460, 0, 321, 268_435_456L))
     }

@@ -6,23 +6,50 @@ import java.io.ByteArrayOutputStream
 
 /** Protocol references: apple-corelocation-experiments/pb/BSSIDApple.proto and wavedigger/lib/protobuf/schema.ts. */
 internal object AppleCellCodec {
-    fun request(seed: RemoteCellIdentity): ByteArray {
-        seed.validate()
-        val cell = Writer().apply { number(1, seed.mcc.toLong()); number(2, seed.mnc.toLong()); number(3, seed.id); number(4, seed.tac.toLong()) }.bytes()
+    fun request(seed: RemoteCellIdentity): ByteArray = requestBatch(listOf(seed))
+
+    fun requestBatch(seeds: List<RemoteCellIdentity>): ByteArray {
+        require(seeds.isNotEmpty() && seeds.size <= 32)
+        val radio = seeds.first().radio
+        val fieldNumber = if (radio == RemoteCellRadio.LTE) 25 else 29
         val device = Writer().apply { message(1, "iPhone OS17.5/21F79".toByteArray()); message(2, "iPhone12,1".toByteArray()) }.bytes()
         val payload = Writer().apply {
             number(3, 0); number(4, 1) // all matching cells, Wi-Fi disabled (sint32 -1)
-            message(if (seed.radio == RemoteCellRadio.LTE) 25 else 29, cell)
+            for (seed in seeds) {
+                seed.validate()
+                require(seed.radio == radio) { "Batch seeds must share the same radio" }
+                val cell = Writer().apply {
+                    number(1, seed.mcc.toLong()); number(2, seed.mnc.toLong())
+                    number(3, seed.id); number(4, seed.tac.toLong())
+                }.bytes()
+                message(fieldNumber, cell)
+            }
             message(33, device)
         }.bytes()
-        require(payload.size < 256)
-        val prefix = "0001000a656e2d3030315f3030310013636f6d2e6170706c652e6c6f636174696f6e64000c31372e352e312e323146393000000001000000"
+        require(payload.size in 1..65_535)
+        val prefix = "0001000a656e2d3030315f3030310013636f6d2e6170706c652e6c6f636174696f6e64000c31372e352e312e3231463930000000010000"
             .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-        return prefix + byteArrayOf(payload.size.toByte()) + payload
+        return prefix + byteArrayOf((payload.size ushr 8).toByte(), payload.size.toByte()) + payload
     }
 
     fun decode(bytes: ByteArray, latitude: Double, longitude: Double, seed: RemoteCellIdentity? = null,
+        maxDistanceMeters: Double = 20_000.0): List<RemoteCellPoint> =
+        decodeFiltered(bytes, latitude, longitude, maxDistanceMeters) { identity ->
+            seed == null || (identity.radio == seed.radio && identity.mcc == seed.mcc && identity.mnc == seed.mnc)
+        }
+
+    fun decodeBatch(bytes: ByteArray, latitude: Double, longitude: Double, seeds: List<RemoteCellIdentity>,
         maxDistanceMeters: Double = 20_000.0): List<RemoteCellPoint> {
+        require(seeds.isNotEmpty())
+        val radio = seeds.first().radio
+        val allowedMccs = seeds.map { it.mcc }.toSet()
+        return decodeFiltered(bytes, latitude, longitude, maxDistanceMeters) { identity ->
+            identity.radio == radio && identity.mcc in allowedMccs
+        }
+    }
+
+    private fun decodeFiltered(bytes: ByteArray, latitude: Double, longitude: Double,
+        maxDistanceMeters: Double, accept: (RemoteCellIdentity) -> Boolean): List<RemoteCellPoint> {
         require(bytes.size in 10..2_097_152)
         require(latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0)
         require(maxDistanceMeters in 0.0..20_000.0)
@@ -34,7 +61,7 @@ internal object AppleCellCodec {
                 val radio = if (tag ushr 3 == 22) RemoteCellRadio.LTE else RemoteCellRadio.NR
                 val cell = decodeCell(reader.message(), radio, latitude, longitude, maxDistanceMeters) ?: continue
                 val identity = cell.identity
-                if (seed != null && (identity.radio != seed.radio || identity.mcc != seed.mcc || identity.mnc != seed.mnc)) continue
+                if (!accept(identity)) continue
                 val previous = found[identity]
                 if (previous == null || cell.distanceMeters < previous.distanceMeters) found[identity] = cell
             } else reader.skip(tag and 7)

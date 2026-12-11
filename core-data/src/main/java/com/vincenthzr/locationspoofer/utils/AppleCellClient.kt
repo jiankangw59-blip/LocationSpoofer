@@ -34,6 +34,27 @@ class AppleCellClient(private val client: OkHttpClient = OkHttpClient.Builder()
         return RemoteCellSnapshot(latitude, longitude, region, seed, System.currentTimeMillis(), points)
     }
 
+    suspend fun queryBatch(latitude: Double, longitude: Double, region: RemoteWifiRegion,
+        seeds: List<RemoteCellIdentity>): RemoteCellSnapshot {
+        require(seeds.isNotEmpty())
+        if (seeds.size == 1) return query(latitude, longitude, region, seeds.single())
+        val host = if (region == RemoteWifiRegion.MAINLAND_CHINA) "gs-loc-cn.apple.com" else "gs-loc.apple.com"
+        val request = Request.Builder().url("https://$host/clls/wloc")
+            .header("User-Agent", "locationd/2890.16.16 CFNetwork/1496.0.7 Darwin/23.5.0")
+            .header("Accept", "*/*").header("Accept-Charset", "utf-8").header("Accept-Language", "en-us")
+            .post(AppleCellCodec.requestBatch(seeds).toRequestBody("application/x-www-form-urlencoded".toMediaType())).build()
+        val points = try {
+            AppleCellCodec.decodeBatch(fetch(request), latitude, longitude, seeds, maxDistanceMeters = 10_000.0)
+        } catch (error: IllegalArgumentException) {
+            throw RemoteWifiResponseException(error)
+        }
+        if (points.isEmpty()) throw RemoteCellNoCoverageException()
+        val matchedSeed = seeds.firstOrNull { s -> points.any { it.identity == s } }
+            ?: seeds.firstOrNull { s -> points.any { it.identity.mnc == s.mnc } }
+            ?: seeds.first()
+        return RemoteCellSnapshot(latitude, longitude, region, matchedSeed, System.currentTimeMillis(), points)
+    }
+
     /** Shared finite grid/pagination/age discovery; never picks a known stale or invented identity. */
     suspend fun findSeed(latitude: Double, longitude: Double, token: String, preferredRadio: RemoteCellRadio? = null,
         excluded: Set<RemoteCellIdentity> = emptySet()): RemoteCellIdentity? {
@@ -50,6 +71,19 @@ class AppleCellClient(private val client: OkHttpClient = OkHttpClient.Builder()
         result.records.asSequence().mapNotNull { it.appleSeed() }.firstOrNull { it !in excluded }?.let { return it }
         if (!result.report.complete) throw OpenCellSearchIncompleteException()
         return null
+    }
+
+    /** Returns up to [maxBatchSize] diverse offline seeds for batched WLOC probing, or a single online seed fallback. */
+    suspend fun findSeedBatch(latitude: Double, longitude: Double, token: String, preferredRadio: RemoteCellRadio? = null,
+        excluded: Set<RemoteCellIdentity> = emptySet(), maxBatchSize: Int = 16): List<RemoteCellIdentity> {
+        try {
+            val indexed = offlineSeeds?.search(latitude, longitude, preferredRadio)
+            if (indexed != null && indexed.candidates.isNotEmpty()) {
+                return selectDiverseOfflineCellSeedBatch(indexed.candidates, excluded, maxBatchSize)
+            }
+        } catch (error: kotlinx.coroutines.CancellationException) { throw error }
+        catch (_: Exception) { android.util.Log.w("LocationSpoofer", "Offline cell index unavailable; using configured online source") }
+        return listOfNotNull(findSeed(latitude, longitude, token, preferredRadio, excluded))
     }
 
     private suspend fun fetch(request: Request): ByteArray = suspendCancellableCoroutine { continuation ->

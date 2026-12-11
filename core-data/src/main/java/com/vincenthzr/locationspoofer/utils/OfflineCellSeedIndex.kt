@@ -30,9 +30,9 @@ data class OfflineCellCandidate(val identity: RemoteCellIdentity, val latitude: 
 data class OfflineCellSearchResult(val candidates: List<OfflineCellCandidate>, val report: JSONObject)
 
 /**
- * Picks the closest non-excluded offline LTE seed. When previous seeds failed in WLOC,
- * prefers a seed from a different eNodeB (`ci ushr 8`) so retries don't waste attempts on
- * multiple retired sectors of the same physical tower.
+ * Picks the next non-excluded offline LTE seed. When previous seeds failed in WLOC,
+ * prefers an untried eNodeB (`ci ushr 8`), balancing across carriers (`mnc`) first and then
+ * across `(mnc, tac)` tracking areas so retries don't stall on a single renumbered carrier/TAC.
  */
 internal fun selectDiverseOfflineCellSeed(
     candidates: List<OfflineCellCandidate>,
@@ -42,8 +42,34 @@ internal fun selectDiverseOfflineCellSeed(
     if (remaining.isEmpty()) return null
     if (excluded.isEmpty()) return remaining.first().identity
     val triedEnbs = excluded.map { Triple(it.mnc, it.tac, it.id ushr 8) }.toSet()
-    return remaining.firstOrNull { Triple(it.identity.mnc, it.identity.tac, it.identity.id ushr 8) !in triedEnbs }?.identity
-        ?: remaining.first().identity
+    val untriedEnb = remaining.filter { Triple(it.identity.mnc, it.identity.tac, it.identity.id ushr 8) !in triedEnbs }
+    val pool = untriedEnb.ifEmpty { remaining }
+    val mncCounts = excluded.groupingBy { it.mnc }.eachCount()
+    val minMncFails = pool.minOf { mncCounts[it.identity.mnc] ?: 0 }
+    val mncPool = pool.filter { (mncCounts[it.identity.mnc] ?: 0) == minMncFails }
+    val tacCounts = excluded.groupingBy { it.mnc to it.tac }.eachCount()
+    val minTacFails = mncPool.minOf { tacCounts[it.identity.mnc to it.identity.tac] ?: 0 }
+    return mncPool.first { (tacCounts[it.identity.mnc to it.identity.tac] ?: 0) == minTacFails }.identity
+}
+
+/**
+ * Selects up to [maxBatchSize] spatially & operator-diverse offline LTE seeds for a single
+ * batched Apple WLOC request, spanning carriers (`mnc`), tracking areas (`tac`), and distinct eNodeBs.
+ */
+internal fun selectDiverseOfflineCellSeedBatch(
+    candidates: List<OfflineCellCandidate>,
+    excluded: Set<RemoteCellIdentity>,
+    maxBatchSize: Int = 16
+): List<RemoteCellIdentity> {
+    require(maxBatchSize in 1..32)
+    val picked = mutableListOf<RemoteCellIdentity>()
+    val seen = excluded.toMutableSet()
+    while (picked.size < maxBatchSize) {
+        val next = selectDiverseOfflineCellSeed(candidates, seen) ?: break
+        picked += next
+        seen += next
+    }
+    return picked
 }
 
 /** Private read-only data index. No hardware scans, resident connection, polling or external service. */
@@ -69,7 +95,7 @@ class OfflineCellSeedIndex(private val file: File, private val clock: () -> Long
             metadata["radio"] == "LTE" && metadata["grid_degrees"] == "0.01") { "Unsupported cell index format" }
         val mcc = checkNotNull(metadata["mcc"]).toInt(); val rows = checkNotNull(metadata["rows"]).toInt()
         val imported = checkNotNull(metadata["imported_at"]).toLong(); val hash = checkNotNull(metadata["source_sha256"])
-        val maxAgeDays = metadata["max_observation_age_days"]?.toLongOrNull()?.takeIf { it in 1L..3650L } ?: 548L
+        val maxAgeDays = metadata["max_observation_age_days"]?.toLongOrNull()?.takeIf { it in 1L..5475L } ?: 548L
         require(mcc in 1..999 && rows in 1..4_000_000 && imported > 0 && hash.matches(Regex("[a-f0-9]{64}")))
         db.rawQuery("SELECT mcc,mnc,tac,ci,lat,lon,updated,grid_lat,grid_lon FROM cells LIMIT 0", null).close()
         return OfflineCellIndexInfo(mcc, rows, imported, hash, maxAgeDays)
@@ -163,8 +189,14 @@ class OfflineCellSeedIndex(private val file: File, private val clock: () -> Long
                     stages.put(JSONObject().put("radius_meters", radius).put("examined", examined).put("valid_candidates", points.size))
                 }
             }
+            val freshWindowMs = 548L * 86_400_000L
             val selected = points.values
-                .sortedWith(compareBy<OfflineCellCandidate> { it.distanceMeters }.thenByDescending { it.updatedAt })
+                .sortedWith(
+                    compareBy<OfflineCellCandidate> { if (now - it.updatedAt <= freshWindowMs) 0 else 1 }
+                        .thenBy { if (now - it.updatedAt <= freshWindowMs) it.distanceMeters else 0.0 }
+                        .thenByDescending { it.updatedAt }
+                        .thenBy { it.distanceMeters }
+                )
                 .take(256)
             if (points.size > 256) limits += "RECORD_LIMIT"
             val report = JSONObject().put("available", available).put("radio", "LTE").put("stages", stages)
