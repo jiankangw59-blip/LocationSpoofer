@@ -41,8 +41,29 @@ class VisibleCellsTest {
         assertEquals(listOf(1, 2), VisibleCells.filterRealisticIndices(cells, listOf(460 to 2, 460 to 15)))
         // SIM is China Telecom (46011): must pick only CT LTE (index 0).
         assertEquals(listOf(0), VisibleCells.filterRealisticIndices(cells, listOf(460 to 11)))
-        // SIM is China Broadnet (46015) alone: picks CBN LTE (index 5).
-        assertEquals(listOf(5), VisibleCells.filterRealisticIndices(cells, listOf(460 to 15)))
+        // SIM is China Broadnet (46015) with only 1 sparse tower (<4): supplements with shared CMCC LTE (indices 5, 1, 2), never CT/CU/WCDMA.
+        assertEquals(listOf(5, 1, 2), VisibleCells.filterRealisticIndices(cells, listOf(460 to 15)))
+    }
+    @Test fun filterRealisticIndicesKeepsPureCbnWhenDenseAndStrongOrSupplementsWhenWeak() {
+        val denseStrong = listOf(
+            VisibleCells.CellScopeMeta("LTE", 460, 15, false, -110),
+            VisibleCells.CellScopeMeta("LTE", 460, 15, false, -115),
+            VisibleCells.CellScopeMeta("LTE", 460, 15, false, -118),
+            VisibleCells.CellScopeMeta("LTE", 460, 15, false, -120),
+            VisibleCells.CellScopeMeta("LTE", 460, 0, false, -95),
+            VisibleCells.CellScopeMeta("LTE", 460, 11, false, -85)
+        )
+        assertEquals(listOf(0, 1, 2, 3), VisibleCells.filterRealisticIndices(denseStrong, listOf(460 to 15)))
+
+        val denseButFarWeak = listOf(
+            VisibleCells.CellScopeMeta("LTE", 460, 15, false, -130),
+            VisibleCells.CellScopeMeta("LTE", 460, 15, false, -132),
+            VisibleCells.CellScopeMeta("LTE", 460, 15, false, -133),
+            VisibleCells.CellScopeMeta("LTE", 460, 15, false, -135),
+            VisibleCells.CellScopeMeta("LTE", 460, 0, false, -105),
+            VisibleCells.CellScopeMeta("LTE", 460, 1, false, -90)
+        )
+        assertEquals(listOf(0, 1, 2, 3, 4), VisibleCells.filterRealisticIndices(denseButFarWeak, listOf(460 to 15)))
     }
     @Test fun filterRealisticIndicesFallsBackToSingleCoherentCarrierWhenSimNotInPool() {
         val cells = listOf(

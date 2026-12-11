@@ -58,17 +58,20 @@ object VisibleCells {
         for ((simMcc, simMnc) in simOperators) {
             val simGroup = carrierGroup(simMcc, simMnc)
             val direct = cells.indices.filter { carrierGroup(cells[it].mcc, cells[it].mnc) == simGroup }
+            // China Broadnet (46015) shares 4G/5G RAN (MOCN) with China Mobile (46000/02/07).
+            // When local CBN towers are missing, sparse (<4), or far/weak (<-125 dBm),
+            // supplement with shared China Mobile RAN towers instead of reporting a sparse/weak cell set.
+            if (simGroup == "460:CBN") {
+                val shared = cells.indices.filter { carrierGroup(cells[it].mcc, cells[it].mnc) == "460:CMCC" }
+                val strongestDirectDbm = direct.maxOfOrNull { cells[it].dbm } ?: Int.MIN_VALUE
+                if (shared.isNotEmpty() && (direct.size < 4 || strongestDirectDbm < -125)) {
+                    carrierPool = (direct + shared).distinct()
+                    break
+                }
+            }
             if (direct.isNotEmpty()) {
                 carrierPool = direct
                 break
-            }
-            // China Broadnet (46015) shares 4G/5G RAN with China Mobile (46000/02/07)
-            if (simGroup == "460:CBN") {
-                val shared = cells.indices.filter { carrierGroup(cells[it].mcc, cells[it].mnc) == "460:CMCC" }
-                if (shared.isNotEmpty()) {
-                    carrierPool = shared
-                    break
-                }
             }
         }
         if (carrierPool.isEmpty()) {

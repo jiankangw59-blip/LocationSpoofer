@@ -788,14 +788,30 @@ private fun parsePlmn(raw: String?): Pair<Int, Int>? {
 
 private fun readActiveSimOperators(context: android.content.Context): List<Pair<Int, Int>> {
     val result = linkedSetOf<Pair<Int, Int>>()
-    runCatching {
-        val tm = context.getSystemService(android.content.Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
-        parsePlmn(tm?.simOperator)?.let { result += it }
-        parsePlmn(tm?.networkOperator)?.let { result += it }
+    val tm = runCatching {
+        context.getSystemService(android.content.Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+    }.getOrNull()
+    val dataSubId = runCatching { android.telephony.SubscriptionManager.getDefaultDataSubscriptionId() }
+        .getOrDefault(android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+    if (tm != null && dataSubId != android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+        runCatching {
+            val dataTm = tm.createForSubscriptionId(dataSubId)
+            parsePlmn(dataTm.simOperator)?.let { result += it }
+            parsePlmn(dataTm.networkOperator)?.let { result += it }
+        }
+    }
+    if (tm != null) {
+        runCatching {
+            parsePlmn(tm.simOperator)?.let { result += it }
+            parsePlmn(tm.networkOperator)?.let { result += it }
+        }
     }
     runCatching {
         val sm = context.getSystemService(android.content.Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? android.telephony.SubscriptionManager
-        sm?.activeSubscriptionInfoList?.sortedBy { it.simSlotIndex }?.forEach { info ->
+        sm?.activeSubscriptionInfoList?.sortedWith(
+            compareBy<android.telephony.SubscriptionInfo> { if (it.subscriptionId == dataSubId) 0 else 1 }
+                .thenBy { it.simSlotIndex }
+        )?.forEach { info ->
             val mcc = info.mccString?.toIntOrNull()
             val mnc = info.mncString?.toIntOrNull()
             if (mcc != null && mnc != null && mcc in 1..999 && mnc in 0..999) {
