@@ -402,15 +402,32 @@ internal fun MainViewModel.locationToJson(
             cellList.add(obj)
         }
     }
+    // Filter the simulation output to a single coherent carrier & radio matching the handset's
+    // active SIM operator(s), while leaving the stored multi-carrier source records untouched.
+    val simOperators = readActiveSimOperators(context)
+    val realisticIndices = com.vincenthzr.locationspoofer.utils.VisibleCells.filterRealisticIndices(
+        cellList.map { cell ->
+            com.vincenthzr.locationspoofer.utils.VisibleCells.CellScopeMeta(
+                radio = cell.optString("type", "LTE"),
+                mcc = cell.optInt("mcc", 0),
+                mnc = cell.optInt("mnc", 0),
+                registered = cell.optBoolean("isRegistered", false),
+                dbm = cell.optInt("dbm", -140)
+            )
+        },
+        simOperators = simOperators,
+        hasExplicitServing = explicitCellKey != null
+    )
+    val scopedCellList = if (realisticIndices.isNotEmpty()) realisticIndices.map { cellList[it] }.toMutableList() else cellList
     // Remote databases contain tower identities, not this handset's attachment state.
     // Choose a serving cell in the simulation output only; keep the source records intact.
-    if (cellList.isNotEmpty() && cellList.none { it.optBoolean("isRegistered") }) {
-        val serving = cellList.maxByOrNull { it.optInt("dbm", -140) }!!
+    if (scopedCellList.isNotEmpty() && scopedCellList.none { it.optBoolean("isRegistered") }) {
+        val serving = scopedCellList.maxByOrNull { it.optInt("dbm", -140) }!!
         serving.put("isRegistered", true)
-        cellList.remove(serving)
-        cellList.add(0, serving)
+        scopedCellList.remove(serving)
+        scopedCellList.add(0, serving)
     }
-    val selectedCells = com.vincenthzr.locationspoofer.utils.VisibleCells.select(cellList.map { cell ->
+    val selectedCells = com.vincenthzr.locationspoofer.utils.VisibleCells.select(scopedCellList.map { cell ->
         val radio = cell.optString("type").uppercase(java.util.Locale.ROOT)
         val area = if (radio in setOf("GSM", "WCDMA", "UMTS")) cell.optInt("lac") else cell.optInt("tac")
         val identity = when (radio) {
@@ -424,7 +441,7 @@ internal fun MainViewModel.locationToJson(
             cell.optInt("dbm", -100), cell.optBoolean("isRegistered"),
             cell.optDouble("distance_m", Double.NaN).takeIf { it.isFinite() && it >= 0 })
     })
-    selectedCells.forEachIndexed { index, source -> cellArr.put(cellList[source].put("isRegistered", index == 0)) }
+    selectedCells.forEachIndexed { index, source -> cellArr.put(scopedCellList[source].put("isRegistered", index == 0)) }
 
     val btMap =
         mutableMapOf<String, com.vincenthzr.locationspoofer.data.db.LocationWithBluetooth>()
@@ -760,4 +777,31 @@ internal fun MainViewModel.applyImportPackage(
             launch(Dispatchers.Main) { onComplete() }
         }
     }
+}
+
+private fun parsePlmn(raw: String?): Pair<Int, Int>? {
+    val digits = raw?.trim()?.takeIf { it.length in 5..6 && it.all(Char::isDigit) } ?: return null
+    val mcc = digits.substring(0, 3).toIntOrNull() ?: return null
+    val mnc = digits.substring(3).toIntOrNull() ?: return null
+    return if (mcc in 1..999 && mnc in 0..999) mcc to mnc else null
+}
+
+private fun readActiveSimOperators(context: android.content.Context): List<Pair<Int, Int>> {
+    val result = linkedSetOf<Pair<Int, Int>>()
+    runCatching {
+        val tm = context.getSystemService(android.content.Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+        parsePlmn(tm?.simOperator)?.let { result += it }
+        parsePlmn(tm?.networkOperator)?.let { result += it }
+    }
+    runCatching {
+        val sm = context.getSystemService(android.content.Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? android.telephony.SubscriptionManager
+        sm?.activeSubscriptionInfoList?.sortedBy { it.simSlotIndex }?.forEach { info ->
+            val mcc = info.mccString?.toIntOrNull()
+            val mnc = info.mncString?.toIntOrNull()
+            if (mcc != null && mnc != null && mcc in 1..999 && mnc in 0..999) {
+                result += (mcc to mnc)
+            }
+        }
+    }
+    return result.toList()
 }

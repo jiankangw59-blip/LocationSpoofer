@@ -28,4 +28,36 @@ class VisibleCellsTest {
         assertEquals(listOf(0),VisibleCells.select(listOf(VisibleCells.Candidate("a",-70,false,Double.NaN))))
         assertTrue(VisibleCells.select(emptyList()).isEmpty())
     }
+    @Test fun filterRealisticIndicesMatchesSimCarrierAndSingleRadioGeneration() {
+        val cells = listOf(
+            VisibleCells.CellScopeMeta("LTE", 460, 11, false, -75),   // CT closer/stronger
+            VisibleCells.CellScopeMeta("LTE", 460, 0, false, -85),    // CMCC
+            VisibleCells.CellScopeMeta("LTE", 460, 0, false, -92),    // CMCC neighbor
+            VisibleCells.CellScopeMeta("WCDMA", 460, 0, false, -70),  // CMCC legacy 3G
+            VisibleCells.CellScopeMeta("LTE", 460, 1, false, -80),    // CU
+            VisibleCells.CellScopeMeta("LTE", 460, 15, false, -88)    // CBN
+        )
+        // SIM is China Mobile (46002): must pick only CMCC LTE (indices 1, 2), excluding CT/CU/CBN/WCDMA.
+        assertEquals(listOf(1, 2), VisibleCells.filterRealisticIndices(cells, listOf(460 to 2, 460 to 15)))
+        // SIM is China Telecom (46011): must pick only CT LTE (index 0).
+        assertEquals(listOf(0), VisibleCells.filterRealisticIndices(cells, listOf(460 to 11)))
+        // SIM is China Broadnet (46015) alone: picks CBN LTE (index 5).
+        assertEquals(listOf(5), VisibleCells.filterRealisticIndices(cells, listOf(460 to 15)))
+    }
+    @Test fun filterRealisticIndicesFallsBackToSingleCoherentCarrierWhenSimNotInPool() {
+        val cells = listOf(
+            VisibleCells.CellScopeMeta("LTE", 460, 11, false, -80),
+            VisibleCells.CellScopeMeta("LTE", 460, 11, false, -90),
+            VisibleCells.CellScopeMeta("LTE", 460, 1, false, -85)
+        )
+        assertEquals(listOf(0, 1), VisibleCells.filterRealisticIndices(cells, listOf(460 to 2)))
+    }
+    @Test fun filterRealisticIndicesPrefersNrOverLteForSameSimCarrier() {
+        val cells = listOf(
+            VisibleCells.CellScopeMeta("LTE", 460, 0, false, -75),
+            VisibleCells.CellScopeMeta("NR", 460, 0, false, -85),
+            VisibleCells.CellScopeMeta("NR", 460, 0, false, -90)
+        )
+        assertEquals(listOf(1, 2), VisibleCells.filterRealisticIndices(cells, listOf(460 to 2)))
+    }
 }
