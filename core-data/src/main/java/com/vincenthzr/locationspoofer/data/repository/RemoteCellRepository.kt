@@ -34,22 +34,52 @@ class RemoteCellRepository(
             var found: RemoteCellSnapshot? = null
             var noCoverage: RemoteCellNoCoverageException? = null
             val tried = linkedSetOf<RemoteCellIdentity>()
-            for (seed in localSeeds(lat, lng, preferredRadio).take(2)) {
-                tried.add(seed)
-                try { found = client.query(lat, lng, region, seed); break }
-                catch (error: RemoteCellNoCoverageException) { noCoverage = error }
-            }
-            if (found == null) {
-                // Discovery is cached across attempts; offline pools probe diverse batches of up to 16 seeds per WLOC request.
-                for (attempt in 0 until 4) {
-                    val batch = client.findSeedBatch(lat, lng, settings.getOpencellidApiToken(), preferredRadio, tried)
-                    if (batch.isEmpty()) break
-                    tried += batch
-                    try { found = client.queryBatch(lat, lng, region, batch); break }
+            val local = localSeeds(lat, lng, preferredRadio)
+            val offlineFirst = client.findOfflineSeedBatch(lat, lng, preferredRadio, emptySet())
+            if (offlineFirst.isNotEmpty()) {
+                // Keep local 5G NR seeds ahead of 4G LTE batching when no LTE-only preference is set.
+                val localNr = if (preferredRadio == null) local.filter { it.radio == RemoteCellRadio.NR }.take(2) else emptyList()
+                for (seed in localNr) {
+                    tried.add(seed)
+                    try { found = client.query(lat, lng, region, seed); break }
                     catch (error: RemoteCellNoCoverageException) { noCoverage = error }
                 }
-                if (found == null) throw (noCoverage ?: RemoteCellNoSeedException())
+                if (found == null) {
+                    // Merge nearby same-radio local seeds into the offline batch so a single-carrier
+                    // local seed does not short-circuit multi-carrier batch WLOC discovery.
+                    val localSameRadio = local.filter { it.radio == offlineFirst.first().radio }.take(2)
+                    val firstBatch = (localSameRadio + offlineFirst).distinct().take(16)
+                    tried += firstBatch
+                    try { found = client.queryBatch(lat, lng, region, firstBatch) }
+                    catch (error: RemoteCellNoCoverageException) { noCoverage = error }
+                    if (found == null) {
+                        for (attempt in 0 until 3) {
+                            val batch = client.findOfflineSeedBatch(lat, lng, preferredRadio, tried)
+                            if (batch.isEmpty()) break
+                            tried += batch
+                            try { found = client.queryBatch(lat, lng, region, batch); break }
+                            catch (error: RemoteCellNoCoverageException) { noCoverage = error }
+                        }
+                    }
+                }
+            } else {
+                for (seed in local.take(2)) {
+                    tried.add(seed)
+                    try { found = client.query(lat, lng, region, seed); break }
+                    catch (error: RemoteCellNoCoverageException) { noCoverage = error }
+                }
+                if (found == null) {
+                    // Discovery is cached across attempts; fall back to online seed discovery when offline index has no match.
+                    for (attempt in 0 until 4) {
+                        val batch = client.findSeedBatch(lat, lng, settings.getOpencellidApiToken(), preferredRadio, tried)
+                        if (batch.isEmpty()) break
+                        tried += batch
+                        try { found = client.queryBatch(lat, lng, region, batch); break }
+                        catch (error: RemoteCellNoCoverageException) { noCoverage = error }
+                    }
+                }
             }
+            if (found == null) throw (noCoverage ?: RemoteCellNoSeedException())
             checkNotNull(found)
         }
         withContext(Dispatchers.IO) {

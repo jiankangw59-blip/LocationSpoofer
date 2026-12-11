@@ -84,6 +84,19 @@ class AppleCellClientTest {
         }
     }
 
+    @Test fun findOfflineSeedBatchReturnsEmptyWithoutOfflineIndex() {
+        val http = OkHttpClient.Builder().addInterceptor { throw AssertionError("No network call allowed") }.build()
+        try {
+            val batch = runBlocking {
+                AppleCellClient(http).findOfflineSeedBatch(28.36, 112.82, RemoteCellRadio.LTE)
+            }
+            assertTrue(batch.isEmpty())
+        } finally {
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
+
     private fun query(body: ByteArray, latitude: Double = 30.0, longitude: Double = 113.0,
         mnc: Int = 0): RemoteCellSnapshot {
         val http = OkHttpClient.Builder().addInterceptor { chain ->

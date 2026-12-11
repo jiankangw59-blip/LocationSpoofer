@@ -73,8 +73,8 @@ class AppleCellClient(private val client: OkHttpClient = OkHttpClient.Builder()
         return null
     }
 
-    /** Returns up to [maxBatchSize] diverse offline seeds for batched WLOC probing, or a single online seed fallback. */
-    suspend fun findSeedBatch(latitude: Double, longitude: Double, token: String, preferredRadio: RemoteCellRadio? = null,
+    /** Queries only the local offline seed index (zero network I/O) for up to [maxBatchSize] diverse seeds. */
+    suspend fun findOfflineSeedBatch(latitude: Double, longitude: Double, preferredRadio: RemoteCellRadio? = null,
         excluded: Set<RemoteCellIdentity> = emptySet(), maxBatchSize: Int = 16): List<RemoteCellIdentity> {
         try {
             val indexed = offlineSeeds?.search(latitude, longitude, preferredRadio)
@@ -83,6 +83,14 @@ class AppleCellClient(private val client: OkHttpClient = OkHttpClient.Builder()
             }
         } catch (error: kotlinx.coroutines.CancellationException) { throw error }
         catch (_: Exception) { android.util.Log.w("LocationSpoofer", "Offline cell index unavailable; using configured online source") }
+        return emptyList()
+    }
+
+    /** Returns up to [maxBatchSize] diverse offline seeds for batched WLOC probing, or a single online seed fallback. */
+    suspend fun findSeedBatch(latitude: Double, longitude: Double, token: String, preferredRadio: RemoteCellRadio? = null,
+        excluded: Set<RemoteCellIdentity> = emptySet(), maxBatchSize: Int = 16): List<RemoteCellIdentity> {
+        val offline = findOfflineSeedBatch(latitude, longitude, preferredRadio, excluded, maxBatchSize)
+        if (offline.isNotEmpty()) return offline
         return listOfNotNull(findSeed(latitude, longitude, token, preferredRadio, excluded))
     }
 
