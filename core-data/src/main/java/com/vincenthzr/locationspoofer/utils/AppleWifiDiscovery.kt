@@ -14,15 +14,15 @@ data class AppleWifiSearchPolicy(
     val finalRadiusMeters: Double = 300.0,
     val seedRadiusMeters: Double = 12_000.0,
     val maxTileRequests: Int = 13,
-    val maxWlocRequests: Int = 10,
-    val maxHops: Int = 5,
+    val maxWlocRequests: Int = 20,
+    val maxHops: Int = 12,
     val timeBudgetMillis: Long = 55_000,
     val wigleRadiiMeters: List<Double> = listOf(1_000.0, 3_000.0, 8_000.0),
     val maxWiglePagesPerRadius: Int = 2
 ) {
     init {
         require(finalRadiusMeters in 1.0..500.0 && seedRadiusMeters in 8_000.0..12_000.0)
-        require(maxTileRequests in 1..13 && maxWlocRequests in 1..10 && maxHops in 1..5)
+        require(maxTileRequests in 1..13 && maxWlocRequests in 1..24 && maxHops in 1..20)
         require(timeBudgetMillis in 1..55_000)
         require(wigleRadiiMeters.all { it in 100.0..8_000.0 } && maxWiglePagesPerRadius in 1..2)
     }
@@ -58,9 +58,9 @@ data class AppleWifiSearchReport(
             val nearest = json.optDouble("nearest_recorded_meters", Double.NaN).takeIf { it.isFinite() }
             require(nearest == null || nearest in 0.0..12_000.0)
             return AppleWifiSearchReport(RemoteWifiRegion.valueOf(json.getString("region")), count("tile_requests", 13),
-                count("wigle_requests", 6), count("wloc_requests", 10), count("wigle_raw_records", 600),
+                count("wigle_requests", 6), count("wloc_requests", 24), count("wigle_raw_records", 600),
                 count("wigle_stale_records", 600), count("wigle_invalid_records", 600), nearest, count("accepted_records", 100),
-                json.getDouble("final_radius_meters").also { require(it in 1.0..500.0) }, entries("hops", 10), limits,
+                json.getDouble("final_radius_meters").also { require(it in 1.0..500.0) }, entries("hops", 24), limits,
                 json.getString("outcome").also { require(it.matches(Regex("[A-Za-z_]{1,100}"))) },
                 json.getLong("elapsed_millis").also { require(it in 0..600_000) }, entries("wigle_pages", 6),
                 json.optInt("wigle_filter_violations", 0).also { require(it in 0..600) })
@@ -125,13 +125,40 @@ class AppleWifiDiscovery(
                 points.clear(); nearest.forEach { points[it.bssid] = it }
             }
         }
+        fun selectFrontierBatch(maxBatchSize: Int = 4, minSpacingMeters: Double = 80.0): List<String> {
+            val candidates = points.values
+                .filter { it.bssid !in asked }
+                .sortedBy { it.distanceMeters }
+            if (candidates.isEmpty()) return emptyList()
+            val selected = ArrayList<RemoteWifiPoint>(maxBatchSize)
+            for (candidate in candidates) {
+                if (selected.size >= maxBatchSize) break
+                val spaced = selected.all { chosen ->
+                    GeoMath.distance(LatLng(candidate.latitude, candidate.longitude), LatLng(chosen.latitude, chosen.longitude)) >= minSpacingMeters
+                }
+                if (spaced) selected += candidate
+            }
+            if (selected.size < maxBatchSize) {
+                for (candidate in candidates) {
+                    if (selected.size >= maxBatchSize) break
+                    if (selected.none { it.bssid == candidate.bssid }) selected += candidate
+                }
+            }
+            return selected.map { it.bssid }
+        }
         suspend fun walk(seeds: List<WifiSeed>, source: String): RemoteWifiSnapshot? {
             seeds.forEach { seed -> seed.metadata?.let { metadata[seed.bssid] = it } }
+            val maxStalledHops = 2
             repeat(2) {
-                var batch = seeds.sortedWith(WigleSeedSource.order).mapNotNull { WifiBssid.normalize(it.bssid) }
-                    .distinct().filter { it !in asked }.take(6)
+                var batch = if (source == "APPLE_TILE") {
+                    selectFrontierBatch(maxBatchSize = 6)
+                } else {
+                    seeds.sortedWith(WigleSeedSource.order).mapNotNull { WifiBssid.normalize(it.bssid) }
+                        .distinct().filter { it !in asked }.take(6)
+                }
                 if (batch.isEmpty()) return null
                 var prior = Double.POSITIVE_INFINITY
+                var stalledHops = 0
                 for (hop in 0 until policy.maxHops) {
                     if (wlocRequests >= policy.maxWlocRequests) { limits += "WLOC_REQUEST_LIMIT"; return null }
                     if (batch.size == 1) askedIndividually += batch.first()
@@ -143,20 +170,39 @@ class AppleWifiDiscovery(
                         points[address]
                     }.distinctBy { it.bssid }.sortedBy { it.distanceMeters }
                     val nearest = valid.firstOrNull()
+                    val bestOverall = points.values.minOfOrNull { it.distanceMeters }
                     val entry = JSONObject().put("seed_source", source).put("hop", hop + 1).put("seed_count", batch.size)
                         .put("valid_positions", valid.size).putOpt("nearest_meters", nearest?.distanceMeters)
-                        .putOpt("best_recorded_meters", points.values.minOfOrNull { it.distanceMeters })
+                        .putOpt("best_recorded_meters", bestOverall)
                     if (accept().isNotEmpty()) {
                         entry.put("status", "WITHIN_ADOPTION_RADIUS"); hops += entry
                         return snapshot(RemoteWifiSource.APPLE_WLOC)
                     }
-                    if (nearest == null) { entry.put("status", "NO_RECORDED_POSITION"); hops += entry; break }
-                    if (nearest.bssid in askedIndividually || nearest.distanceMeters >= prior - 1.0) {
-                        entry.put("status", "NO_PROGRESS"); hops += entry; break
+                    if (nearest == null) {
+                        entry.put("status", "NO_RECORDED_POSITION"); hops += entry
+                        break
                     }
-                    entry.put("status", "CLOSER"); hops += entry
-                    prior = nearest.distanceMeters
-                    batch = listOf(nearest.bssid)
+                    val madeProgress = nearest.distanceMeters < prior - 1.0
+                    if (madeProgress) {
+                        prior = nearest.distanceMeters
+                        stalledHops = 0
+                        entry.put("status", "CLOSER"); hops += entry
+                    } else {
+                        stalledHops++
+                        entry.put("status", "NO_PROGRESS"); hops += entry
+                    }
+                    // Allow a seed only seen in a multi-seed batch to be refined individually,
+                    // while preferring spatially diverse unasked frontier APs from the global pool.
+                    val nextBatch = when {
+                        madeProgress && nearest.bssid in asked && nearest.bssid !in askedIndividually &&
+                            selectFrontierBatch().isEmpty() -> listOf(nearest.bssid)
+                        else -> selectFrontierBatch()
+                    }
+                    if (nextBatch.isEmpty() || stalledHops > maxStalledHops) {
+                        if (madeProgress && hop + 1 == policy.maxHops) limits += "HOP_LIMIT"
+                        break
+                    }
+                    batch = nextBatch
                     if (hop + 1 == policy.maxHops) limits += "HOP_LIMIT"
                 }
             }
@@ -165,6 +211,7 @@ class AppleWifiDiscovery(
         try {
             val result = withTimeoutOrNull(policy.timeBudgetMillis) {
                 val tileKeys = seedTileKeys(latitude, longitude).take(policy.maxTileRequests)
+                var savedSeedsWalked = false
                 for ((index, key) in tileKeys.withIndex()) {
                     tileRequests++
                     var tileDnsFailure: UnknownHostException? = null
@@ -178,13 +225,21 @@ class AppleWifiDiscovery(
                     }
                     retain(found)
                     if (accept().isNotEmpty()) return@withTimeoutOrNull snapshot(RemoteWifiSource.APPLE_TILE)
-                    if (found.isNotEmpty()) walk(found.map { WifiSeed(it.bssid, it.distanceMeters) }, "APPLE_TILE")
-                        ?.let { return@withTimeoutOrNull it }
-                    if (index == 0) {
+                    if (index == 0 && tileDnsFailure != null) {
+                        savedSeedsWalked = true
                         val saved = localSeeds(latitude, longitude).mapNotNull { WifiBssid.normalize(it) }.distinct().take(12)
                         walk(saved.map { WifiSeed(it, null) }, "SAVED_REMOTE_RECORD")?.let { return@withTimeoutOrNull it }
+                        throw tileDnsFailure
                     }
-                    tileDnsFailure?.let { throw it }
+                }
+                if (points.isNotEmpty()) {
+                    val globalTileSeeds = points.values.sortedBy { it.distanceMeters }
+                        .map { WifiSeed(it.bssid, it.distanceMeters) }
+                    walk(globalTileSeeds, "APPLE_TILE")?.let { return@withTimeoutOrNull it }
+                }
+                if (!savedSeedsWalked) {
+                    val saved = localSeeds(latitude, longitude).mapNotNull { WifiBssid.normalize(it) }.distinct().take(12)
+                    walk(saved.map { WifiSeed(it, null) }, "SAVED_REMOTE_RECORD")?.let { return@withTimeoutOrNull it }
                 }
                 val token = tokenProvider().trim()
                 if (token.isNotEmpty() && policy.wigleRadiiMeters.isNotEmpty()) {

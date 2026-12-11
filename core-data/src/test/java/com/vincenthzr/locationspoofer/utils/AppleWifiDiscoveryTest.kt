@@ -539,6 +539,65 @@ class AppleWifiDiscoveryTest {
             assertEquals(AppleWifiTileCodec.tileKey(lat, lon), keys.first())
         }
     }
+
+    @Test fun globalFrontierWalkPrefersCloserLaterTileAndEscapesSingleApDeadEnd() {
+        val tileCalls = mutableListOf<Long>()
+        val wlocBatches = mutableListOf<List<String>>()
+        val farTileSeed = point(1, 5000.0)
+        val nearTileSeed = point(2, 1800.0)
+        val deadEndAp = point(3, 1500.0)
+        val bridgeAp = point(4, 1550.0)
+        val targetAp = point(5, 120.0)
+
+        val discovery = AppleWifiDiscovery(
+            policy = AppleWifiSearchPolicy(maxTileRequests = 2),
+            tileLookup = { key, _, _, _, _ ->
+                tileCalls += key
+                if (tileCalls.size == 1) listOf(farTileSeed) else listOf(nearTileSeed)
+            },
+            wlocLookup = { seeds, _, _, _, _ ->
+                wlocBatches += seeds
+                when {
+                    nearTileSeed.bssid in seeds -> listOf(deadEndAp, bridgeAp)
+                    bridgeAp.bssid in seeds -> listOf(targetAp)
+                    else -> emptyList()
+                }
+            }
+        )
+
+        val snapshot = runBlocking { discovery.query(TEST_LAT, TEST_LON, region) }
+        assertEquals(RemoteWifiSource.APPLE_WLOC, snapshot.source)
+        assertEquals(targetAp.bssid, snapshot.points.single().bssid)
+        assertEquals(2, tileCalls.size)
+        // First WLOC batch prioritizes the closer seed from tile #2 (1800m) ahead of tile #1 (5000m)
+        assertEquals(nearTileSeed.bssid, wlocBatches.first().first())
+        // Second WLOC batch queries both deadEndAp and bridgeAp together instead of getting stuck on deadEndAp alone
+        assertTrue(deadEndAp.bssid in wlocBatches[1] && bridgeAp.bssid in wlocBatches[1])
+    }
+
+    @Test fun extendedMultiHopWalkReachesTargetBeyondFiveHopsAndRoundTripsReport() {
+        var hopIndex = 0
+        val distances = listOf(2200.0, 1950.0, 1700.0, 1450.0, 1200.0, 950.0, 700.0, 450.0, 180.0)
+        val discovery = AppleWifiDiscovery(
+            policy = oneTile,
+            localSeeds = { _, _ -> listOf(mac(1)) },
+            tileLookup = { _, _, _, _, _ -> emptyList() },
+            wlocLookup = { _, _, _, _, _ ->
+                val d = distances[hopIndex.coerceAtMost(distances.lastIndex)]
+                hopIndex++
+                listOf(point(hopIndex + 1, d))
+            }
+        )
+        val snapshot = runBlocking { discovery.query(TEST_LAT, TEST_LON, region) }
+        assertEquals(RemoteWifiSource.APPLE_WLOC, snapshot.source)
+        assertEquals(9, hopIndex)
+        val report = checkNotNull(discovery.lastReport)
+        assertEquals(9, report.wlocRequests)
+        assertEquals(9, report.hops.size)
+        val parsed = AppleWifiSearchReport.fromJson(report.toJson())
+        assertEquals(9, parsed.wlocRequests)
+        assertEquals(9, parsed.hops.size)
+    }
 }
 
 class WigleSeedSourceTest {
